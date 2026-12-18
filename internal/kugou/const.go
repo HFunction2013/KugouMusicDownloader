@@ -3,13 +3,13 @@ package kugou
 // Constants mirrored from MakcRe/KuGouMusicApi's lite (Kugou Concept Edition)
 // platform configuration (util/config.json and util/request.js).
 const (
-	LiteAppID       = 3116
-	LiteClientVer   = 11440
-	SrcAppID        = 2919
-	APIVersion      = 20
-	DefaultBaseURL  = "https://gateway.kugou.com"
+	LiteAppID        = 3116
+	LiteClientVer    = 11440
+	SrcAppID         = 2919
+	APIVersion       = 20
+	DefaultBaseURL   = "https://gateway.kugou.com"
 	DefaultUserAgent = "Android15-1070-11083-46-0-DiscoveryDRADProtocol-wifi"
-	PlatformName    = "lite"
+	PlatformName     = "lite"
 )
 
 const (
@@ -31,14 +31,14 @@ MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQDECi0Np2UR87scwrvTr72L6oO01rBbbBPriSDFPxr3
 
 // Fixed AES key/iv pairs used by the Concept Edition login endpoints.
 const (
-	liteCellphoneT2Key   = "fd14b35e3f81af3817a20ae7adae7020"
-	liteCellphoneT2IV    = "17a20ae7adae7020"
-	liteCellphoneT1Key   = "5e4ef500e9597fe004bd09a46d8add98"
-	liteCellphoneT1IV    = "04bd09a46d8add98"
-	liteLoginTokenKey    = "c24f74ca2820225badc01946dba4fdf7"
-	liteLoginTokenIV     = "adc01946dba4fdf7"
-	liteTokenParamsKey   = "fd14b35e3f81af3817a20ae7adae7020"
-	liteTokenParamsIV    = "17a20ae7adae7020"
-	liteTokenT1Key       = "5e4ef500e9597fe004bd09a46d8add98"
-	liteTokenT1IV        = "04bd09a46d8add98"
+	liteCellphoneT2Key = "fd14b35e3f81af3817a20ae7adae7020"
+	liteCellphoneT2IV  = "17a20ae7adae7020"
+	liteCellphoneT1Key = "5e4ef500e9597fe004bd09a46d8add98"
+	liteCellphoneT1IV  = "04bd09a46d8add98"
+	liteLoginTokenKey  = "c24f74ca2820225badc01946dba4fdf7"
+	liteLoginTokenIV   = "adc01946dba4fdf7"
+	liteTokenParamsKey = "fd14b35e3f81af3817a20ae7adae7020"
+	liteTokenParamsIV  = "17a20ae7adae7020"
+	liteTokenT1Key     = "5e4ef500e9597fe004bd09a46d8add98"
+	liteTokenT1IV      = "04bd09a46d8add98"
 )

@@ -140,9 +140,9 @@ type QRKeyResult struct {
 // LoginQRKey requests a QR login key (login_qr_key.js).
 func (c *Client) LoginQRKey(ctx context.Context) (*QRKeyResult, error) {
 	resp, err := c.Request(ctx, RequestOptions{
-		Method:      "GET",
-		BaseURL:     "https://login-user.kugou.com",
-		URL:         "/v2/qrcode",
+		Method:  "GET",
+		BaseURL: "https://login-user.kugou.com",
+		URL:     "/v2/qrcode",
 		Params: Params{
 			"appid":      1001,
 			"type":       1,
@@ -178,9 +178,9 @@ type QRCheckResult struct {
 // Status: 0 expired, 1 waiting for scan, 2 scanned (awaiting confirm), 4 success.
 func (c *Client) LoginQRCheck(ctx context.Context, key string) (*QRCheckResult, error) {
 	resp, err := c.Request(ctx, RequestOptions{
-		Method:      "GET",
-		BaseURL:     "https://login-user.kugou.com",
-		URL:         "/v2/get_userinfo_qrcode",
+		Method:  "GET",
+		BaseURL: "https://login-user.kugou.com",
+		URL:     "/v2/get_userinfo_qrcode",
 		Params: Params{
 			"plat":     4,
 			"appid":    LiteAppID,

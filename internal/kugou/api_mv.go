@@ -93,10 +93,10 @@ func ExtractVideoURL(resp *Response, hash string) (*MVURLResult, error) {
 }
 
 type videoDetailData struct {
-	VisitTime int64 `json:"visit_time"`
-	UserType  int   `json:"usertype"`
+	VisitTime int64  `json:"visit_time"`
+	UserType  int    `json:"usertype"`
 	P         string `json:"p"`
-	UserID    int64 `json:"userid"`
+	UserID    int64  `json:"userid"`
 }
 
 // VideoDetail fetches MV metadata and per-resolution hashes (video_detail.js).
@@ -155,20 +155,20 @@ func (c *Client) VideoDetail(ctx context.Context, id string) (*Response, error) 
 
 // MVDetail is normalized MV metadata with resolution hashes.
 type MVDetail struct {
-	VideoID     string
-	Name        string
-	Singer      string
-	DurationMS  int64
-	FhdHash     string
-	FhdHash265  string
-	HdHash      string
-	HdHash265   string
-	QhdHash     string
-	QhdHash265  string
-	SdHash      string
-	SdHash265   string
-	LdHash      string
-	Raw         map[string]any
+	VideoID    string
+	Name       string
+	Singer     string
+	DurationMS int64
+	FhdHash    string
+	FhdHash265 string
+	HdHash     string
+	HdHash265  string
+	QhdHash    string
+	QhdHash265 string
+	SdHash     string
+	SdHash265  string
+	LdHash     string
+	Raw        map[string]any
 }
 
 // ParseVideoDetail parses the first item of a /v1/video response.

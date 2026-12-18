@@ -42,15 +42,15 @@ func (c *Client) PlaylistTracks(ctx context.Context, globalCollectionID string, 
 		pageSize = 300
 	}
 	params := Params{
-		"area_code":             1,
-		"begin_idx":             (page - 1) * pageSize,
-		"plat":                  1,
-		"type":                  1,
-		"mode":                  1,
-		"personal_switch":       1,
-		"extend_fields":         "abtags,hot_cmt,popularization",
-		"pagesize":              pageSize,
-		"global_collection_id":  globalCollectionID,
+		"area_code":            1,
+		"begin_idx":            (page - 1) * pageSize,
+		"plat":                 1,
+		"type":                 1,
+		"mode":                 1,
+		"personal_switch":      1,
+		"extend_fields":        "abtags,hot_cmt,popularization",
+		"pagesize":             pageSize,
+		"global_collection_id": globalCollectionID,
 	}
 	return c.Request(ctx, RequestOptions{
 		Method:      "GET",
@@ -85,9 +85,9 @@ func (c *Client) UserPlaylists(ctx context.Context, page, pageSize int) (*Respon
 		PageSize: pageSize,
 	}
 	return c.Request(ctx, RequestOptions{
-		Method:      "POST",
-		BaseURL:     DefaultBaseURL,
-		URL:         "/v7/get_all_list",
+		Method:  "POST",
+		BaseURL: DefaultBaseURL,
+		URL:     "/v7/get_all_list",
 		Params: Params{
 			"plat":   1,
 			"userid": c.Session.UserID,
@@ -101,16 +101,16 @@ func (c *Client) UserPlaylists(ctx context.Context, page, pageSize int) (*Respon
 
 // PlaylistInfo is normalized playlist metadata.
 type PlaylistInfo struct {
-	GlobalID  string
-	Name      string
-	Creator   string
-	Count     int64
-	PlayCount int64
-	Intro     string
-	Pic       string
-	SpecialID string
+	GlobalID   string
+	Name       string
+	Creator    string
+	Count      int64
+	PlayCount  int64
+	Intro      string
+	Pic        string
+	SpecialID  string
 	UpdateTime int64
-	Raw       map[string]any
+	Raw        map[string]any
 }
 
 // ParsePlaylistDetail extracts the first playlist from a detail response.
@@ -142,18 +142,18 @@ func ParsePlaylistDetail(resp *Response) *PlaylistInfo {
 
 // PlaylistTrack is a normalized playlist song entry.
 type PlaylistTrack struct {
-	Hash       string
-	AudioID    string
-	MixSongID  string
-	AlbumID    string
-	Name       string
-	Singer     string
-	SongName   string
-	Duration   int64
-	MVHash     string
-	ExtName    string
-	Privilege  int64
-	Raw        map[string]any
+	Hash      string
+	AudioID   string
+	MixSongID string
+	AlbumID   string
+	Name      string
+	Singer    string
+	SongName  string
+	Duration  int64
+	MVHash    string
+	ExtName   string
+	Privilege int64
+	Raw       map[string]any
 }
 
 // PlaylistTracksPage is one page of playlist songs.

@@ -116,22 +116,22 @@ func (c *Client) SearchHot(ctx context.Context) (*Response, error) {
 
 // SongSearchItem is a normalized song search result.
 type SongSearchItem struct {
-	Name       string
-	Singer     string
-	Album      string
-	Hash       string
-	HQHash     string
-	SQHash     string
-	ResHash    string
-	SuperHash  string
-	MvHash     string
-	AlbumID    string
-	MixSongID  string
-	Duration   int64
-	Privilege  int64
-	PayType    int64
-	ExtName    string
-	Raw        map[string]any
+	Name      string
+	Singer    string
+	Album     string
+	Hash      string
+	HQHash    string
+	SQHash    string
+	ResHash   string
+	SuperHash string
+	MvHash    string
+	AlbumID   string
+	MixSongID string
+	Duration  int64
+	Privilege int64
+	PayType   int64
+	ExtName   string
+	Raw       map[string]any
 }
 
 // ParseSongSearchItems extracts song results from a search response.
@@ -213,15 +213,15 @@ func ParsePlaylistSearchItems(resp *Response) []PlaylistSearchItem {
 
 // MVSearchItem is a normalized MV search result.
 type MVSearchItem struct {
-	Name      string
-	Singer    string
-	Hash      string
-	MvID      string
-	AudioID   string
-	Duration  int64
-	HashMark  string
-	Title     string
-	Raw       map[string]any
+	Name     string
+	Singer   string
+	Hash     string
+	MvID     string
+	AudioID  string
+	Duration int64
+	HashMark string
+	Title    string
+	Raw      map[string]any
 }
 
 // ParseMVSearchItems extracts MV results (type=mv).

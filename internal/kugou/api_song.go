@@ -134,10 +134,10 @@ func buildQualityVip(hash, albumID, albumAudioID string, resource map[string]any
 		relateItem := pickRelate(relateGoods, quality)
 		exists := relateItem != nil
 		qv := QualityVip{
-			Quality:     quality,
-			Exists:      exists,
-			Privilege:   -1,
-			PayType:     -1,
+			Quality:   quality,
+			Exists:    exists,
+			Privilege: -1,
+			PayType:   -1,
 		}
 		neesuvip := false
 		var oggHash string
@@ -320,8 +320,8 @@ func (c *Client) PrivilegeLite(ctx context.Context, hashes []string, albumIDs []
 		Data:        body,
 		EncryptType: "android",
 		Headers: map[string]string{
-			"x-router":      "media.store.kugou.com",
-			"Content-Type":  "application/json",
+			"x-router":     "media.store.kugou.com",
+			"Content-Type": "application/json",
 		},
 	})
 	if err != nil {
@@ -386,11 +386,11 @@ func (c *Client) SongAuth(ctx context.Context, hash, albumAudioID, auth string) 
 		BaseURL: "http://gateway.kugou.com/",
 		URL:     "/v1/authorization",
 		Params: Params{
-			"authorization":   auth,
-			"module_id":       51,
-			"album_audio_id":  AsInt64(albumAudioID),
-			"clientver":       11561,
-			"hash":            strings.ToLower(hash),
+			"authorization":  auth,
+			"module_id":      51,
+			"album_audio_id": AsInt64(albumAudioID),
+			"clientver":      11561,
+			"hash":           strings.ToLower(hash),
 		},
 		EncryptType: "android",
 		Headers:     map[string]string{"x-router": "trackercdngz.kugou.com"},
@@ -498,14 +498,14 @@ func (c *Client) SongURL(ctx context.Context, hash, albumID, albumAudioID, quali
 
 // SongURLResult is the normalized playable URL info.
 type SongURLResult struct {
-	URL           string
-	BackupURLs    []string
-	ExtName       string
-	FileSize      int64
-	BitRate       int64
-	Quality       string
-	FailProcess   []string
-	NeedsPurchase bool
+	URL            string
+	BackupURLs     []string
+	ExtName        string
+	FileSize       int64
+	BitRate        int64
+	Quality        string
+	FailProcess    []string
+	NeedsPurchase  bool
 	SuspectedTrial bool
 }
 
