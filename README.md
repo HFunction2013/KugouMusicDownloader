@@ -1,0 +1,229 @@
+# KugouMusicDownloader (`kmd`)
+
+A console CLI written in Go for the **Kugou Concept Edition (lite)** API. It can
+log in to a Kugou account, claim the free daily Concept VIP reward, search for
+music, download songs / playlists / MVs, and decrypt `.kgm` / `.kgma` / `.vpr`
+files using bundled [Unlock Music](https://git.unlock-music.dev/um/cli) KGM
+decryption code.
+
+The API implementation is based on
+[MakcRe/KuGouMusicApi](https://github.com/MakcRe/KuGouMusicApi) (lite platform),
+ported to Go with the same signing, encryption, and endpoint behavior.
+
+> For personal study and backup of music you are entitled to access. Respect
+> copyright laws and Kugou's terms of service. This project is not affiliated
+> with Kugou.
+
+## Features
+
+- Concept Edition (lite) request signing, MD5/AES/RSA encryption, device
+  registration (`RegisterDev`), and persistent session/device config
+- Login with QR code, SMS verification code, or username/password; token refresh
+- Free daily Concept VIP claim and monthly claim record
+- Search songs, playlists, albums, artists, MVs, lyrics, and hot keywords
+- Download songs with quality selection (`128` / `320` / `flac` / `high` / VIP
+  qualities), automatic fallback, and privilege checks
+- Download playlists (paginated track fetch, optional subdirectory, skip/free
+  filtering, resume by skipping existing files)
+- Download MVs by hash or by song (`--song <album_audio_id>`) with resolution
+  selection
+- KGM decryption via bundled Unlock Music `algo/kgm` decoder (KGM v3/v5, with
+  optional KGG database for v5), automatic decryption of downloaded KGM files
+- JSON output mode for scripting where supported
+
+## Build
+
+Requires Go 1.23+.
+
+```bash
+go build -o kmd ./cmd/kmd
+# or
+go install github.com/HFunction2013/KugouMusicDownloader/cmd/kmd@latest
+```
+
+The source code of `unlock-music.dev/cli` and `unlock-music.dev/mmkv` used for
+KGM decryption is bundled under `third_party/` and wired in via `replace`
+directives in `go.mod`. It was obtained from the Unlock Music Go module
+(`unlock-music.dev/cli v0.2.12`), which is published from their own Git server
+`git.unlock-music.dev`; the module cache was used because direct git access from
+this environment is behind a Cloudflare challenge.
+
+## Quick start
+
+```bash
+# 1. Log in (QR code is the default)
+./kmd login qr
+# or SMS code login: sends an SMS unless --code is given
+./kmd login phone 13800138000
+./kmd login phone 13800138000 --code 123456
+# or username/password
+./kmd login password <username> <password>
+
+# 2. Check account and claim the free Concept VIP
+./kmd whoami
+./kmd vip status
+./kmd vip claim
+./kmd vip days
+
+# 3. Search
+./kmd search 海阔天空
+./kmd search --type special 粤语
+./kmd hot
+
+# 4. Download
+./kmd download <hash> --album-id <album_id> --album-audio-id <album_audio_id> --out ./music
+./kmd download-playlist collection_3_1532356915_1145_0 --limit 5 --out ./music
+./kmd download-mv --song <album_audio_id> --resolution 720p --out ./music
+
+# 5. Decrypt local KGM files
+./kmd decrypt song.kgm --out ./decrypted --remove-source
+```
+
+## Global flags
+
+```
+--config <path>    Session/device config file
+                   (default: $XDG_CONFIG_HOME/kugou-music-downloader/config.json,
+                   or ~/.config/...; env KMD_CONFIG is also supported)
+--timeout <sec>    HTTP timeout for API requests (default: 30)
+--debug            Print HTTP debug logs to stderr
+--kgg-db <path>    KGG database for KGM crypto v5 decryption
+-h, --help         Show help
+-v, --version      Show version
+```
+
+## Commands
+
+### Login and account
+
+| Command | Description |
+| --- | --- |
+| `kmd login [qr] [--wait 180s]` | Render a QR code in the terminal and poll until scanned/confirmed. |
+| `kmd login phone <mobile> [--code N]` | Send SMS code (if `--code` omitted) and log in. |
+| `kmd login password <user> <pass>` | Log in with account/password (v9 endpoint). |
+| `kmd login refresh` | Refresh the saved token (v5 token endpoint). |
+| `kmd logout` | Clear the local login session (keeps device identity). |
+| `kmd whoami [--json]` | Show session info and fetch account details (`UserDetail`). |
+| `kmd config` | Show config path and device identity. |
+
+`login`, `whoami`, `logout` accept `--json` where listed in command output.
+After a successful login the session (token, userid, VIP token, t1, etc.) is
+saved to the config file with `0600` permissions.
+
+### Free Concept VIP
+
+| Command | Description |
+| --- | --- |
+| `kmd vip status [--json]` | Show Concept VIP state, reward availability, and union VIP info. |
+| `kmd vip claim [--day YYYY-MM-DD] [--upgrade] [--json]` | Claim the free daily listen-song VIP reward; `--upgrade` also calls the upgrade reward endpoint. |
+| `kmd vip days [--json]` | List days claimed in the current month. |
+
+VIP API calls automatically refresh the user auth via `UserVerify` when needed.
+
+### Search
+
+```bash
+kmd search [--type song|special|album|author|mv|lyric] [--page 1] [--pagesize 20] [--tag TAG] [--json] <keywords...>
+kmd hot [--json]
+```
+
+Song search prints hash, song name, singer, album, album id, album audio id and
+available quality hints so the values can be passed to `download`.
+
+### Download songs
+
+```bash
+kmd download [flags] <hash>
+```
+
+Flags:
+
+- `--album-id <id>`, `--album-audio-id <id>` (alias `--audio-id`) — required
+  for privilege/cover metadata; song URL can also work with hash alone when
+  not restricted.
+- `--quality auto|128|320|flac|high|super|viper_clear|viper_tape|viper_atmos|multitrack`
+  (default `auto`). `auto` prefers free/highest obtainable quality; when logged
+  in with Concept VIP it also allows `concept`-only quality, but never
+  auto-selects `suvip`-only quality. Explicit qualities fall back to lower
+  qualities unless `--strict` is set.
+- `--name <base>` output filename base; default is `Singer - Song` (per
+  privilege metadata).
+- `--out <dir>` / `-o <dir>` output directory (default `.`).
+- `--keep-kgm` keep encrypted source file if the downloaded file is KGM and
+  gets auto-decrypted.
+- `--overwrite`, `--quiet`, `--json`, `--free-part`, `--strict`.
+
+Workflow: `PrivilegeLite` → choose quality → `SongURLAuthMerge`
+(`/v1/authorization` + `/tracker/v5/url` with auth via `/v1/user_verify`) →
+download with optional backup URL → auto decrypt if file is KGM. Trial clips
+(< 200 KB non-128k) are skipped in favor of other candidates.
+
+### Download playlists
+
+```bash
+kmd download-playlist [flags] <playlist-id-or-url>
+```
+
+Flags: `--quality`, `--out <dir>` / `-o`, `--page-size 100`, `--start 1`,
+`--end N`, `--limit N`, `--list` (list tracks only), `--flat` (do not create a
+playlist-named subdirectory), `--overwrite`, `--keep-kgm`, `--strict`, `--json`.
+
+The playlist ID may be a raw `collection_...` identifier or extracted from a
+Kugou playlist URL. Each track is processed through the same download pipeline;
+existing files are skipped unless `--overwrite`.
+
+### Download MVs
+
+```bash
+kmd download-mv [flags] [hash]
+kmd download-mv --song <album_audio_id> [--index N] [--resolution 1080p|720p|540p|480p|360p]
+```
+
+Flags: `--song`, `--index`, `--resolution`, `--name`, `--out`/`-o`, `--json`,
+`--quiet`. When `--song` is given, the CLI resolves MVs via
+`/kmr/v1/audio/mv` and fetches the best matching video detail; otherwise pass an
+MV hash directly.
+
+### Decrypt KGM files
+
+```bash
+kmd decrypt [--out <dir>] [-o <dir>] [--remove-source] [--json] <file-or-dir...>
+```
+
+Uses the bundled Unlock Music `algo/kgm` decoder. Detects KGM/KGMA/VPR files by
+magic, sniffs output format (`.flac`, `.mp3`, `.ogg`, `.m4a`, etc.), and writes
+to a unique filename. For KGM crypto v5, pass `--kgg-db <path>` pointing to the
+KGG database exported by Kugou PC client (optional). `download` and
+`download-playlist` automatically decrypt KGM downloads unless `--keep-kgm`.
+
+## Configuration
+
+The config JSON stores device identity (`guid`, `mid`, `dev`, `dfid`, `mac`,
+etc.) and session (`token`, `userid`, `vip_type`, `vip_token`, `t1`, `auth`).
+Use `--config` or env `KMD_CONFIG` to override the default path. The file is
+created with `0600` permissions, and updated atomically.
+
+## Project layout
+
+```
+cmd/kmd/                 CLI entrypoint and commands
+internal/kugou/          Concept Edition API client (signing, crypto, endpoints)
+internal/decrypt/        KGM decryption wrapper around bundled Unlock Music
+third_party/unlock-music-cli/   Bundled unlock-music.dev/cli source (MIT)
+third_party/unlock-music-mmkv/  Bundled unlock-music.dev/mmkv source (MIT)
+```
+
+## Testing
+
+```bash
+go test ./...
+go vet ./...
+```
+
+Tests include Node.js-reference crypto test vectors, signature checks, mocked
+login/VIP/song-url flows, and KGM v3 round-trip decryption.
+
+## License
+
+MIT — see [LICENSE](LICENSE). Third-party notices are in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

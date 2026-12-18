@@ -1,0 +1,5 @@
+/kmd
+/dist/
+*.kgm
+*.out
+.tmp-tool-results/
