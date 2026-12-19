@@ -75,6 +75,8 @@ func run(ctx context.Context, args []string) int {
 		cmdErr = a.cmdDownloadPlaylist(ctx, rest[1:])
 	case "download-mv":
 		cmdErr = a.cmdDownloadMV(ctx, rest[1:])
+	case "lyric", "lyrics":
+		cmdErr = a.cmdLyric(ctx, rest[1:])
 	case "decrypt":
 		cmdErr = a.cmdDecrypt(ctx, rest[1:])
 	case "config":
@@ -208,7 +210,11 @@ Commands:
   download [flags] <hash>         Download a song by hash
   download-playlist [flags] <id>  Download all songs in a playlist
   download-mv [flags] [hash]      Download an MV by hash or --song <album_audio_id>
-  decrypt [flags] <path...>       Decrypt local .kgm/.kgma/.vpr files
+  lyric search [flags] <keywords...>    Search lyric candidates (lyrics.kugou.com)
+  lyric download [flags] <keywords...>  Download/decrypt lyrics (or use --id/--accesskey)
+  lyric decrypt [flags] <path...>       Decrypt local .krc lyric files to .lrc
+  decrypt [flags] <path...>       Decrypt local .kgm/.kgma/.vpr or .krc files
+  Note: download/download-playlist support --lyric to save lyrics with songs
   config                          Show config path and device identity
 
 Run "kmd <command> -h" for command-specific options.

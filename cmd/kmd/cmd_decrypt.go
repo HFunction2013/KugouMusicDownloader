@@ -18,6 +18,10 @@ type decryptItem struct {
 	Error  string `json:"error,omitempty"`
 }
 
+func isKRCExt(path string) bool {
+	return strings.HasSuffix(strings.ToLower(path), ".krc")
+}
+
 func isKGMExt(path string) bool {
 	lower := strings.ToLower(path)
 	for _, s := range []string{".kgm", ".kgma", ".vpr", ".kgm.flac", ".vpr.flac"} {
@@ -60,7 +64,7 @@ func (a *app) cmdDecrypt(ctx context.Context, args []string) error {
 				if d.IsDir() {
 					return nil
 				}
-				if isKGMExt(path) || decrypt.IsKGMFile(path) {
+				if isKGMExt(path) || isKRCExt(path) || decrypt.IsKGMFile(path) || decrypt.IsKRCFile(path) {
 					files = append(files, path)
 				}
 				return nil
@@ -81,14 +85,20 @@ func (a *app) cmdDecrypt(ctx context.Context, args []string) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		dst, derr := decrypt.DecryptKGM(src, *outDir, a.opts.KggDB)
+		var dst string
+		var derr error
+		if decrypt.IsKRCFile(src) {
+			dst, derr = decryptKRCFileTo(src, *outDir)
+		} else {
+			dst, derr = decrypt.DecryptKGM(src, *outDir, a.opts.KggDB)
+		}
 		if derr != nil {
-			if errors.Is(derr, decrypt.ErrNotKGM) {
+			if errors.Is(derr, decrypt.ErrNotKGM) || errors.Is(derr, decrypt.ErrNotKRC) {
 				skipCount++
 				if explicitFiles[src] {
-					fmt.Fprintf(os.Stderr, "skipped (not a KGM/VPR file): %s\n", src)
+					fmt.Fprintf(os.Stderr, "skipped (not a KGM/VPR/KRC file): %s\n", src)
 				}
-				items = append(items, decryptItem{Source: src, Error: "not a KGM/VPR file"})
+				items = append(items, decryptItem{Source: src, Error: "not a KGM/VPR/KRC file"})
 				continue
 			}
 			failCount++

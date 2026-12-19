@@ -27,6 +27,9 @@ func (a *app) cmdDownload(ctx context.Context, args []string) error {
 	strict := fs.Bool("strict", false, "do not fall back to other qualities")
 	jsonOut := fs.Bool("json", false, "output JSON result")
 	quiet := fs.Bool("quiet", false, "suppress download messages")
+	lyric := fs.Bool("lyric", false, "also download and decrypt lyrics alongside the song")
+	lyricFormat := fs.String("lyric-format", "lrc", "lyric format to request: lrc (standard) or krc (decrypted KRC text)")
+	lyricRaw := fs.Bool("lyric-raw", false, "with --lyric: keep raw KRC instead of decrypting to LRC")
 	pos, err := parseInterspersed(fs, args)
 	if err != nil {
 		return err
@@ -37,6 +40,10 @@ func (a *app) cmdDownload(ctx context.Context, args []string) error {
 	q := normalizeQuality(*quality)
 	if !isValidQuality(q) {
 		return fmt.Errorf("invalid --quality %q", *quality)
+	}
+	*lyricFormat = normalizeLyricFormat(*lyricFormat)
+	if !isValidLyricFormat(*lyricFormat) {
+		return fmt.Errorf("invalid --lyric-format %q (expected krc or lrc)", *lyricFormat)
 	}
 	hash := strings.ToLower(strings.TrimSpace(pos[0]))
 	if hash == "" {
@@ -88,6 +95,7 @@ func (a *app) cmdDownload(ctx context.Context, args []string) error {
 		Quality: q, OutDir: *outDir, Name: *name, KggDB: a.opts.KggDB,
 		KeepKGM: *keepKGM, Overwrite: *overwrite, FreePart: *freePart, Strict: *strict,
 		JSONOut: *jsonOut, Quiet: *quiet, Msg: msgW,
+		Lyric: *lyric, LyricFormat: *lyricFormat, LyricRaw: *lyricRaw,
 	}
 	res, err := downloadOne(ctx, c, meta, opts, info)
 	if err != nil {
@@ -134,6 +142,9 @@ func (a *app) cmdDownloadPlaylist(ctx context.Context, args []string) error {
 	keepKGM := fs.Bool("keep-kgm", false, "keep encrypted .kgm files after decryption")
 	strict := fs.Bool("strict", false, "do not fall back to other qualities")
 	jsonOut := fs.Bool("json", false, "output JSON summary")
+	lyric := fs.Bool("lyric", false, "also download and decrypt lyrics for each song")
+	lyricFormat := fs.String("lyric-format", "lrc", "lyric format to request: lrc (standard) or krc (decrypted KRC text)")
+	lyricRaw := fs.Bool("lyric-raw", false, "with --lyric: keep raw KRC instead of decrypting to LRC")
 	pos, err := parseInterspersed(fs, args)
 	if err != nil {
 		return err
@@ -148,6 +159,10 @@ func (a *app) cmdDownloadPlaylist(ctx context.Context, args []string) error {
 	q := normalizeQuality(*quality)
 	if !isValidQuality(q) {
 		return fmt.Errorf("invalid --quality %q", *quality)
+	}
+	*lyricFormat = normalizeLyricFormat(*lyricFormat)
+	if !isValidLyricFormat(*lyricFormat) {
+		return fmt.Errorf("invalid --lyric-format %q (expected krc or lrc)", *lyricFormat)
 	}
 	if *pageSize <= 0 || *pageSize > 300 {
 		*pageSize = 100
@@ -313,6 +328,7 @@ func (a *app) cmdDownloadPlaylist(ctx context.Context, args []string) error {
 			Quality: q, OutDir: outDir, KggDB: a.opts.KggDB,
 			KeepKGM: *keepKGM, Overwrite: *overwrite, Strict: *strict,
 			JSONOut: *jsonOut, Msg: msgW,
+			Lyric: *lyric, LyricFormat: *lyricFormat, LyricRaw: *lyricRaw,
 		}
 		res, derr := downloadOne(ctx, c, meta, opts, privMap[t.Hash])
 		if derr != nil {

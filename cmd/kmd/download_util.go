@@ -26,17 +26,20 @@ type songMeta struct {
 }
 
 type downloadOptions struct {
-	Quality   string
-	OutDir    string
-	Name      string
-	KggDB     string
-	KeepKGM   bool
-	Overwrite bool
-	FreePart  bool
-	Strict    bool
-	JSONOut   bool
-	Quiet     bool
-	Msg       io.Writer
+	Quality     string
+	OutDir      string
+	Name        string
+	KggDB       string
+	KeepKGM     bool
+	Overwrite   bool
+	FreePart    bool
+	Strict      bool
+	JSONOut     bool
+	Quiet       bool
+	Msg         io.Writer
+	Lyric       bool
+	LyricFormat string
+	LyricRaw    bool
 }
 
 type downloadResult struct {
@@ -49,6 +52,7 @@ type downloadResult struct {
 	Fallback         bool   `json:"fallback,omitempty"`
 	Skipped          bool   `json:"skipped,omitempty"`
 	DecryptedFrom    string `json:"decrypted_from,omitempty"`
+	LyricPath        string `json:"lyric_path,omitempty"`
 	Note             string `json:"note,omitempty"`
 }
 
@@ -518,7 +522,9 @@ func downloadOne(ctx context.Context, c *kugou.Client, meta songMeta, opts downl
 	}
 	base = sanitizeFileName(stripKnownMediaExt(base))
 	if existing := findExistingDownload(opts.OutDir, base); existing != "" && !opts.Overwrite {
-		return &downloadResult{Path: existing, Skipped: true, Quality: "existing", Note: "file already exists"}, nil
+		out := &downloadResult{Path: existing, Skipped: true, Quality: "existing", Note: "file already exists"}
+		attachLyricToDownload(ctx, c, meta, opts, base, out)
+		return out, nil
 	}
 
 	var errs []string
@@ -593,6 +599,7 @@ func downloadOne(ctx context.Context, c *kugou.Client, meta songMeta, opts downl
 				}
 			}
 		}
+		attachLyricToDownload(ctx, c, meta, opts, base, out)
 		return out, nil
 	}
 	if len(errs) == 0 {

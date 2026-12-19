@@ -293,7 +293,9 @@ func (c *Client) Request(ctx context.Context, opts RequestOptions) (*Response, e
 		req.Header.Set("Content-Type", "application/json")
 	}
 	req.Header.Set("dfid", headerDfid)
-	req.Header.Set("clienttime", formatParamValue(params["clienttime"]))
+	if ct := formatParamValue(params["clienttime"]); ct != "" {
+		req.Header.Set("clienttime", ct)
+	}
 	req.Header.Set("mid", c.Session.MID)
 	req.Header.Set("kg-rc", "1")
 	req.Header.Set("kg-thash", "5d816a0")

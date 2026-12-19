@@ -41,6 +41,12 @@ bundled under `third_party/unlock-music-mmkv/` for reading MMKV key vaults used
 by the KGM decoder. It is distributed under the MIT License of the Unlock
 Music project.
 
+## KuGouMusicApi
+
+The API protocol, signing, encryption, and KRC decoding algorithm are ported
+from [MakcRe/KuGouMusicApi](https://github.com/MakcRe/KuGouMusicApi), which is
+distributed under the MIT License (Copyright (c) 2023 MakcRe).
+
 ## Other dependencies
 
 Other Go module dependencies are listed in `go.mod` / `go.sum` and retain their

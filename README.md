@@ -23,6 +23,9 @@ ported to Go with the same signing, encryption, and endpoint behavior.
 - Search songs, playlists, albums, artists, MVs, lyrics, and hot keywords
 - Download songs with quality selection (`128` / `320` / `flac` / `high` / VIP
   qualities), automatic fallback, and privilege checks
+- Search, download, and decrypt Kugou lyrics: lyric candidates from
+  `lyrics.kugou.com`, KRC (XOR + zlib) decryption to readable text/LRC, and
+  `--lyric` to save lyrics alongside downloaded songs/playlists
 - Download playlists (paginated track fetch, optional subdirectory, skip/free
   filtering, resume by skipping existing files)
 - Download MVs by hash or by song (`--song <album_audio_id>`) with resolution
@@ -71,11 +74,16 @@ this environment is behind a Cloudflare challenge.
 ./kmd hot
 
 # 4. Download
-./kmd download <hash> --album-id <album_id> --album-audio-id <album_audio_id> --out ./music
-./kmd download-playlist collection_3_1532356915_1145_0 --limit 5 --out ./music
+./kmd download <hash> --album-id <album_id> --album-audio-id <album_audio_id> --out ./music --lyric
+./kmd download-playlist collection_3_1532356915_1145_0 --limit 5 --out ./music --lyric
 ./kmd download-mv --song <album_audio_id> --resolution 720p --out ./music
 
-# 5. Decrypt local KGM files
+# 5. Lyrics: search, download + decrypt, decrypt local KRC files
+./kmd lyric search 海阔天空
+./kmd lyric download 海阔天空 --out ./music
+./kmd lyric decrypt song.krc --out ./music --remove-source
+
+# 6. Decrypt local KGM files
 ./kmd decrypt song.kgm --out ./decrypted --remove-source
 ```
 
@@ -151,6 +159,11 @@ Flags:
 - `--out <dir>` / `-o <dir>` output directory (default `.`).
 - `--keep-kgm` keep encrypted source file if the downloaded file is KGM and
   gets auto-decrypted.
+- `--lyric` download lyrics alongside the song (saved as `<song base>.lrc`).
+- `--lyric-format lrc|krc` lyric format to request (default `lrc`, standard
+  line-timed LRC; `krc` downloads and decrypts KRC text automatically).
+- `--lyric-raw` with `--lyric-format krc`: keep the raw encrypted `.krc`
+  instead of decrypting to `.lrc`.
 - `--overwrite`, `--quiet`, `--json`, `--free-part`, `--strict`.
 
 Workflow: `PrivilegeLite` → choose quality → `SongURLAuthMerge`
@@ -166,7 +179,8 @@ kmd download-playlist [flags] <playlist-id-or-url>
 
 Flags: `--quality`, `--out <dir>` / `-o`, `--page-size 100`, `--start 1`,
 `--end N`, `--limit N`, `--list` (list tracks only), `--flat` (do not create a
-playlist-named subdirectory), `--overwrite`, `--keep-kgm`, `--strict`, `--json`.
+playlist-named subdirectory), `--overwrite`, `--keep-kgm`, `--strict`, `--json`,
+`--lyric`, `--lyric-format`, `--lyric-raw`.
 
 The playlist ID may be a raw `collection_...` identifier or extracted from a
 Kugou playlist URL. Each track is processed through the same download pipeline;
@@ -184,14 +198,52 @@ Flags: `--song`, `--index`, `--resolution`, `--name`, `--out`/`-o`, `--json`,
 `/kmr/v1/audio/mv` and fetches the best matching video detail; otherwise pass an
 MV hash directly.
 
-### Decrypt KGM files
+### Lyrics (download and decryption)
+
+Kugou lyrics are served by `https://lyrics.kugou.com`:
+
+- `lyric search` queries `/v1/search` (lite `appid`/`clientver`, clear default
+  params, Android-signed) and prints official + UGC candidates with `id`,
+  `accesskey`, singer/song, duration, language, and format hints. Search can use
+  keywords, `--hash`, `--album-audio-id`, and `--duration` (ms).
+- `lyric download` queries `/download`, receives base64 content, and decrypts
+  KRC (`krc1` magic: 4-byte header, repeating 16-byte XOR key, zlib inflate)
+  into UTF-8 KRC text (keeps word-level `<offset,duration,0>` timing tags).
+  By default it requests KRC and saves the decrypted text as `.lrc`; pass
+  `--raw` to keep the encrypted `.krc`, `--format lrc` to request standard
+  line-timed LRC from upstream, or `--stdout` to print the lyric directly. You
+  can pass keywords, or specify a candidate directly with `--id` +
+  `--accesskey`.
+- `lyric decrypt` decrypts local `.krc` files (or directories) to `.lrc`.
+- `kmd decrypt` auto-detects `.krc` files as well as KGM/VPR audio files.
+
+```bash
+# Search candidates (prints id/accesskey)
+kmd lyric search --hash <hash> --album-audio-id <id> BEYOND 海阔天空
+
+# Download and decrypt using search
+kmd lyric download BEYOND 海阔天空 --hash <hash> --album-audio-id <id> --out ./music
+
+# Download a specific candidate
+kmd lyric download --id 347456961 --accesskey <accesskey> --out ./music --name "BEYOND - 海阔天空"
+
+# Keep the encrypted file or print decrypted text
+kmd lyric download 海阔天空 --raw --out ./lyrics
+kmd lyric download 海阔天空 --stdout
+
+# Decrypt local KRC files
+kmd lyric decrypt lyrics/ --out ./lyrics-lrc
+```
+
+### Decrypt audio files
 
 ```bash
 kmd decrypt [--out <dir>] [-o <dir>] [--remove-source] [--json] <file-or-dir...>
 ```
 
-Uses the bundled Unlock Music `algo/kgm` decoder. Detects KGM/KGMA/VPR files by
-magic, sniffs output format (`.flac`, `.mp3`, `.ogg`, `.m4a`, etc.), and writes
+Uses the bundled Unlock Music `algo/kgm` decoder for `.kgm`/`.kgma`/`.vpr`
+files and the built-in KRC decoder (XOR + zlib) for `.krc` lyrics. Detects
+files by magic, sniffs audio output format (`.flac`, `.mp3`, `.ogg`, `.m4a`, etc.), and writes
 to a unique filename. For KGM crypto v5, pass `--kgg-db <path>` pointing to the
 KGG database exported by Kugou PC client (optional). `download` and
 `download-playlist` automatically decrypt KGM downloads unless `--keep-kgm`.
@@ -207,8 +259,8 @@ created with `0600` permissions, and updated atomically.
 
 ```
 cmd/kmd/                 CLI entrypoint and commands
-internal/kugou/          Concept Edition API client (signing, crypto, endpoints)
-internal/decrypt/        KGM decryption wrapper around bundled Unlock Music
+internal/kugou/          Concept Edition API client (signing, crypto, endpoints, lyrics)
+internal/decrypt/        KGM decryption wrapper + built-in KRC lyric decoder
 third_party/unlock-music-cli/   Bundled unlock-music.dev/cli source (MIT)
 third_party/unlock-music-mmkv/  Bundled unlock-music.dev/mmkv source (MIT)
 ```
