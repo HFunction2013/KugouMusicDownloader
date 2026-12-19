@@ -49,6 +49,7 @@ func (a *app) cmdGUI(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	srv.triggerAutoVip()
 	ln, err := net.Listen("tcp", *addr)
 	if err != nil {
 		return fmt.Errorf("listen %s: %w", *addr, err)
@@ -105,6 +106,12 @@ type guiServer struct {
 	mu     sync.Mutex
 	jobs   map[string]*guiJob
 	jobSeq int64
+
+	vipMu         sync.Mutex
+	vipAttemptDay string
+	vipInFlight   bool
+	vipAutoClaim  *kugou.DailyVipClaimResult
+	vipAutoError  string
 }
 
 func newGUIServer(a *app, outDir string) (*guiServer, error) {
@@ -252,13 +259,69 @@ func (s *guiServer) ensureDfid() string {
 	return s.c.EnsureDfid(ctx)
 }
 
+// triggerAutoVip claims and upgrades today's free Concept VIP once per day in
+// the background. Failures are recorded for /api/status without blocking the
+// caller or retrying within the same process/day.
+func (s *guiServer) triggerAutoVip() {
+	if !s.c.Session.LoggedIn() {
+		return
+	}
+	day := kugou.TodayVipDay(time.Now())
+	s.vipMu.Lock()
+	if s.vipInFlight || s.vipAttemptDay == day {
+		s.vipMu.Unlock()
+		return
+	}
+	s.vipAttemptDay = day
+	s.vipInFlight = true
+	s.vipMu.Unlock()
+
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		res, err := s.c.AutoClaimDailyVip(ctx, day, false)
+		s.vipMu.Lock()
+		s.vipInFlight = false
+		s.vipAutoClaim = res
+		if err != nil {
+			s.vipAutoError = err.Error()
+		} else {
+			s.vipAutoError = ""
+		}
+		s.vipMu.Unlock()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "auto daily VIP: %v\n", err)
+			printAPIErrorHints(err)
+		} else if res != nil && !res.Skipped {
+			fmt.Printf("VIP: %s\n", formatDailyVipResult(res))
+		}
+	}()
+}
+
+func (s *guiServer) vipAutoStatus() map[string]any {
+	s.vipMu.Lock()
+	defer s.vipMu.Unlock()
+	out := map[string]any{"in_progress": s.vipInFlight}
+	if s.vipAutoClaim != nil {
+		out["result"] = s.vipAutoClaim
+	}
+	if s.vipAutoError != "" {
+		out["error"] = s.vipAutoError
+	}
+	return out
+}
+
 func (s *guiServer) handleStatus(w http.ResponseWriter, r *http.Request) {
+	if s.c.Session.LoggedIn() {
+		s.triggerAutoVip()
+	}
 	info := map[string]any{
-		"logged_in":   s.c.Session.LoggedIn(),
-		"userid":      s.c.Session.UserID,
-		"vip_type":    s.c.Session.VipType,
-		"config_path": s.c.ConfigPath,
-		"out_dir":     s.outDir,
+		"logged_in":      s.c.Session.LoggedIn(),
+		"userid":         s.c.Session.UserID,
+		"vip_type":       s.c.Session.VipType,
+		"config_path":    s.c.ConfigPath,
+		"out_dir":        s.outDir,
+		"vip_auto_claim": s.vipAutoStatus(),
 	}
 	if s.c.Session.LoggedIn() {
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
@@ -367,6 +430,7 @@ func (s *guiServer) handleLoginQRCheck(w http.ResponseWriter, r *http.Request) {
 	dfid := ""
 	if res.Status == 4 {
 		dfid = s.ensureDfid()
+		s.triggerAutoVip()
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":    res.Status,
@@ -429,6 +493,7 @@ func (s *guiServer) handleLoginPhone(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	dfid := s.ensureDfid()
+	s.triggerAutoVip()
 	if nick := kugou.MapString(data, "nickname", "username"); nick != "" {
 		data["nickname"] = nick
 	}
@@ -457,6 +522,7 @@ func (s *guiServer) handleLoginPassword(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	dfid := s.ensureDfid()
+	s.triggerAutoVip()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok": true, "logged_in": s.c.Session.LoggedIn(), "userid": s.c.Session.UserID,
 		"nickname": kugou.MapString(data, "nickname", "username"), "dfid": dfid,

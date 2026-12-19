@@ -28,6 +28,10 @@ type Session struct {
 	VipToken string `json:"vip_token,omitempty"`
 	T1       string `json:"t1,omitempty"`
 	Auth     string `json:"auth,omitempty"`
+
+	// LastVipClaimDay records the YYYY-MM-DD (CST) when the automatic daily
+	// Concept VIP claim was last completed for this account.
+	LastVipClaimDay string `json:"last_vip_claim_day,omitempty"`
 }
 
 // LoggedIn reports whether a token is stored.
@@ -42,6 +46,7 @@ func (s *Session) ClearSession() {
 	s.VipToken = ""
 	s.T1 = ""
 	s.Auth = ""
+	s.LastVipClaimDay = ""
 }
 
 // DefaultConfigPath returns the per-user config file path.

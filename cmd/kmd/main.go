@@ -15,7 +15,7 @@ import (
 	"github.com/HFunction2013/KugouMusicDownloader/internal/kugou"
 )
 
-const version = "0.1.2"
+const version = "0.1.3"
 
 type globalOptions struct {
 	ConfigPath string
@@ -206,6 +206,7 @@ Commands:
   logout                          Clear local login session
   whoami [--json]                 Show local session and account info
   vip status [--json]             Show Concept VIP info
+  vip auto [--day YYYY-MM-DD] [--force] [--json]  Auto-claim + upgrade daily VIP (runs on login/GUI startup too)
   vip claim [--day YYYY-MM-DD] [--upgrade]  Claim free daily VIP
   vip days [--json]               Show VIP days claimed this month
   search [flags] <keywords...>    Search songs/playlists/albums/artists/MVs/lyrics

@@ -56,6 +56,7 @@ func (a *app) cmdDownload(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	maybeAutoClaimVip(ctx, c)
 	msgW := os.Stdout
 	if *jsonOut {
 		msgW = os.Stderr
@@ -174,6 +175,7 @@ func (a *app) cmdDownloadPlaylist(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	maybeAutoClaimVip(ctx, c)
 	msgW := os.Stdout
 	if *jsonOut {
 		msgW = os.Stderr
@@ -389,6 +391,7 @@ func (a *app) cmdDownloadMV(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	maybeAutoClaimVip(ctx, c)
 	msgW := os.Stdout
 	if *jsonOut {
 		msgW = os.Stderr

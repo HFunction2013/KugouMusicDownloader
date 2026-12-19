@@ -70,6 +70,10 @@ func TestGUIStatusSearchAndLoginQR(t *testing.T) {
 			body = `{"status":1,"data":{"status":4,"token":"QRTOKEN","userid":777}}`
 		case "/v3/get_my_info":
 			body = `{"status":1,"data":{"nickname":"tester","userid":777}}`
+		case "/youth/v1/recharge/receive_vip_listen_song":
+			body = `{"status":1,"data":{"award_vip_hour":24}}`
+		case "/youth/v1/listen_song/upgrade_vip_reward":
+			body = `{"status":1,"data":{"vip_type":5}}`
 		default:
 			return &http.Response{StatusCode: 404, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`{}`)), Request: req}, nil
 		}
@@ -136,6 +140,13 @@ func TestGUIStatusSearchAndLoginQR(t *testing.T) {
 	if reloaded.Token != "QRTOKEN" || reloaded.UserID != 777 {
 		t.Fatalf("session not persisted: %+v", reloaded)
 	}
+	deadline := time.Now().Add(3 * time.Second)
+	for c.Session.LastVipClaimDay == "" && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if c.Session.LastVipClaimDay != kugou.TodayVipDay(time.Now()) {
+		t.Fatalf("auto daily VIP did not run: %q", c.Session.LastVipClaimDay)
+	}
 
 	// Status after login includes nickname.
 	rec = httptest.NewRecorder()
@@ -143,6 +154,11 @@ func TestGUIStatusSearchAndLoginQR(t *testing.T) {
 	json.Unmarshal(rec.Body.Bytes(), &st)
 	if st["logged_in"] != true || st["nickname"] != "tester" {
 		t.Fatalf("unexpected logged-in status: %v", st)
+	}
+	vac, _ := st["vip_auto_claim"].(map[string]any)
+	vres, _ := vac["result"].(map[string]any)
+	if vres == nil || vres["claimed"] != true || vres["upgraded"] != true {
+		t.Fatalf("unexpected vip_auto_claim status: %v", st["vip_auto_claim"])
 	}
 
 	// Index serves embedded HTML.

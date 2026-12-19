@@ -270,6 +270,9 @@ func (c *Client) applyLoginData(data map[string]any) {
 		c.Session.Token = v
 	}
 	if v := MapInt64(data, "userid"); v > 0 {
+		if c.Session.UserID != 0 && c.Session.UserID != v {
+			c.Session.LastVipClaimDay = ""
+		}
 		c.Session.UserID = v
 	}
 	if v, ok := data["vip_type"]; ok {

@@ -19,7 +19,9 @@ ported to Go with the same signing, encryption, and endpoint behavior.
 - Concept Edition (lite) request signing, MD5/AES/RSA encryption, device
   registration (`RegisterDev`), and persistent session/device config
 - Login with QR code, SMS verification code, or username/password; token refresh
-- Free daily Concept VIP claim and monthly claim record
+- Free daily Concept VIP claim and monthly claim record; automatic daily claim
+  plus Concept VIP upgrade on login, GUI startup, and logged-in CLI commands
+  (once per account per day, persisted in the config)
 - Search songs, playlists, albums, artists, MVs, lyrics, and hot keywords
 - Download songs with quality selection (`128` / `320` / `flac` / `high` / VIP
   qualities), automatic fallback, and privilege checks
@@ -130,8 +132,19 @@ saved to the config file with `0600` permissions.
 | Command | Description |
 | --- | --- |
 | `kmd vip status [--json]` | Show Concept VIP state, reward availability, and union VIP info. |
+| `kmd vip auto [--day YYYY-MM-DD] [--force] [--json]` | Claim today's free listen-song VIP and upgrade it to Concept VIP (MoeKoeMusic-style auto claim). |
 | `kmd vip claim [--day YYYY-MM-DD] [--upgrade] [--json]` | Claim the free daily listen-song VIP reward; `--upgrade` also calls the upgrade reward endpoint. |
 | `kmd vip days [--json]` | List days claimed in the current month. |
+
+Like MoeKoeMusic, the daily reward is claimed automatically after login, when
+the GUI starts with a saved session, and before logged-in download/search/vip
+commands. The flow calls `receive_vip_listen_song` for today's date (China
+Standard Time), waits 500 ms, then calls `upgrade_vip_reward`. Error code
+`131001` means today's reward was already claimed and is treated as success.
+The completion date is stored as `last_vip_claim_day` in the config file so
+automatic claiming runs at most once per account per day; `kmd vip auto --force`
+retries manually. Auto-claim notices go to stderr so `--json` output stays
+clean.
 
 VIP API calls automatically refresh the user auth via `UserVerify` when needed.
 

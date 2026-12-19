@@ -298,7 +298,7 @@
       <input id="searchInput" type="search" placeholder="输入歌曲名、歌手或关键词，例如：海阔天空" autocomplete="off">
       <button id="searchBtn" class="btn primary" type="submit">搜索</button>
     </form>
-    <div class="hint">登录后可用概念版免费 VIP 权限下载更多歌曲；点击“试听”可在线播放 128k 片段。</div>
+    <div id="vipHint" class="hint">登录后可用概念版免费 VIP 权限下载更多歌曲；点击“试听”可在线播放 128k 片段。</div>
   </section>
 
   <section id="resultsSection" class="hidden">
@@ -402,6 +402,18 @@
         }
       }
       $("outDir").textContent = "下载目录：" + (st.out_dir || "");
+      const vc = st.vip_auto_claim || {};
+      if (vc.in_progress) {
+        $("vipHint").textContent = "正在自动领取今日免费 VIP...";
+        setTimeout(loadStatus, 2500);
+      } else if (state.loggedIn && vc.error) {
+        $("vipHint").textContent = "自动领取今日 VIP 失败：" + vc.error;
+      } else if (state.loggedIn && vc.result && !vc.result.skipped) {
+        let msg = vc.result.already_claimed ? "今日 VIP 已领取过" : "今日 VIP 已自动领取";
+        if (vc.result.upgraded) msg += "，已升级概念版 VIP";
+        else if (vc.result.upgrade_error) msg += "（升级失败：" + vc.result.upgrade_error + "）";
+        $("vipHint").textContent = msg + "。";
+      }
     } catch (e) {
       $("statusPill").textContent = "状态获取失败";
     }

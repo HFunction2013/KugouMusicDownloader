@@ -113,6 +113,7 @@ func afterLogin(ctx context.Context, c *kugou.Client, data map[string]any) error
 		}
 	}
 	fmt.Printf("Session saved to %s\n", c.ConfigPath)
+	maybeAutoClaimVip(ctx, c)
 	return nil
 }
 

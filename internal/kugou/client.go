@@ -23,7 +23,10 @@ type Client struct {
 	ConfigPath string
 	Debug      bool
 
-	mu sync.Mutex
+	mu    sync.Mutex
+	vipMu sync.Mutex
+
+	vipUpgradeDelay time.Duration
 }
 
 // NewClient loads or creates the device/login session at configPath.
@@ -36,10 +39,11 @@ func NewClient(configPath string, debug bool) (*Client, error) {
 		return nil, err
 	}
 	return &Client{
-		HTTP:       &http.Client{Timeout: 30 * time.Second},
-		Session:    sess,
-		ConfigPath: configPath,
-		Debug:      debug,
+		HTTP:            &http.Client{Timeout: 30 * time.Second},
+		Session:         sess,
+		ConfigPath:      configPath,
+		Debug:           debug,
+		vipUpgradeDelay: 500 * time.Millisecond,
 	}, nil
 }
 

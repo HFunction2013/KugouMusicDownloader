@@ -28,6 +28,7 @@ func (a *app) cmdSearch(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	maybeAutoClaimVip(ctx, c)
 	resp, err := c.Search(ctx, kugou.SearchParams{
 		Keywords: keywords,
 		Type:     *typ,
@@ -135,6 +136,7 @@ func (a *app) cmdHot(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	maybeAutoClaimVip(ctx, c)
 	resp, err := c.SearchHot(ctx)
 	if err != nil {
 		printAPIErrorHints(err)
