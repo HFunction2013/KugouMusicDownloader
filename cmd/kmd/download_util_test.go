@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/HFunction2013/KugouMusicDownloader/internal/kugou"
@@ -74,9 +75,11 @@ func TestDownloadURLToFile(t *testing.T) {
 	if string(data) != "ID3fake-mp3-bytes" {
 		t.Fatalf("unexpected content: %q", data)
 	}
-	st, _ := os.Stat(p)
-	if st.Mode().Perm() != 0o644 {
-		t.Fatalf("unexpected permissions: %v", st.Mode().Perm())
+	if runtime.GOOS != "windows" {
+		st, _ := os.Stat(p)
+		if st.Mode().Perm() != 0o644 {
+			t.Fatalf("unexpected permissions: %v", st.Mode().Perm())
+		}
 	}
 	// Second download with same name must not overwrite.
 	p2, _, err := downloadURLToFile(ctx, srv, out, "my song", "mp3", os.Stderr, true)
