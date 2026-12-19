@@ -120,13 +120,27 @@ func (c *Client) EnsureDfid(ctx context.Context) string {
 	if c.Session.Dfid != "" {
 		return c.Session.Dfid
 	}
-	for i := 0; i < 3; i++ {
+	c.ensureDfid(ctx, 3)
+	return c.Session.Dfid
+}
+
+// ensureDfid serializes device registration attempts and skips when another
+// goroutine has already populated the session dfid.
+func (c *Client) ensureDfid(ctx context.Context, attempts int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.Session.Dfid != "" {
+		return
+	}
+	for i := 0; i < attempts; i++ {
 		dfid, err := c.RegisterDev(ctx)
 		if err == nil && dfid != "" {
-			return dfid
+			return
+		}
+		if err != nil {
+			c.debugf("register_dev attempt %d failed: %v", i+1, err)
 		}
 	}
-	return c.Session.Dfid
 }
 
 // ---- QR login ----

@@ -411,10 +411,7 @@ func (c *Client) SongURLAuth(ctx context.Context, hash, albumID, albumAudioID, q
 	if quality == "" {
 		quality = "128"
 	}
-	dfidOverride := c.Session.Dfid
-	if dfidOverride == "" {
-		dfidOverride = RandomString(24)
-	}
+	c.EnsureDfid(ctx)
 	params := Params{
 		"album_id":       AsInt64(albumID),
 		"area_code":      1,
@@ -448,7 +445,6 @@ func (c *Client) SongURLAuth(ctx context.Context, hash, albumID, albumAudioID, q
 		EncryptType:  "android",
 		EncryptKey:   true,
 		NotSignature: false,
-		DfidOverride: dfidOverride,
 	})
 }
 
@@ -457,10 +453,7 @@ func (c *Client) SongURL(ctx context.Context, hash, albumID, albumAudioID, quali
 	if quality == "" {
 		quality = "128"
 	}
-	dfidOverride := c.Session.Dfid
-	if dfidOverride == "" {
-		dfidOverride = RandomString(24)
-	}
+	c.EnsureDfid(ctx)
 	freePartInt := 0
 	if freePart {
 		freePartInt = 1
@@ -485,14 +478,13 @@ func (c *Client) SongURL(ctx context.Context, hash, albumID, albumAudioID, quali
 		"clientver":      11430,
 	}
 	return c.Request(ctx, RequestOptions{
-		Method:       "GET",
-		BaseURL:      DefaultBaseURL,
-		URL:          "/v5/url",
-		Params:       params,
-		EncryptType:  "android",
-		EncryptKey:   true,
-		DfidOverride: dfidOverride,
-		Headers:      map[string]string{"x-router": "trackercdn.kugou.com"},
+		Method:      "GET",
+		BaseURL:     DefaultBaseURL,
+		URL:         "/v5/url",
+		Params:      params,
+		EncryptType: "android",
+		EncryptKey:  true,
+		Headers:     map[string]string{"x-router": "trackercdn.kugou.com"},
 	})
 }
 

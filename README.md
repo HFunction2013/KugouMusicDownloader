@@ -299,7 +299,9 @@ KGG database exported by Kugou PC client (optional). `download` and
 The config JSON stores device identity (`guid`, `mid`, `dev`, `dfid`, `mac`,
 etc.) and session (`token`, `userid`, `vip_type`, `vip_token`, `t1`, `auth`).
 Use `--config` or env `KMD_CONFIG` to override the default path. The file is
-created with `0600` permissions, and updated atomically.
+created with `0600` permissions, and updated atomically. If the device
+fingerprint (`dfid`) is missing, it is registered automatically before song URL
+requests so anonymous free-song downloads and previews work.
 
 ## Project layout
 

@@ -364,3 +364,26 @@ func TestExtractSongURLShapes(t *testing.T) {
 }
 
 var _ = url.Values{}
+
+func TestSongURLUsesSessionDfid(t *testing.T) {
+	c, _ := newTestClient(t, func(c *Client, req *http.Request, body []byte) (int, string, http.Header) {
+		if req.URL.Path != "/v5/url" {
+			t.Errorf("unexpected request: %s", req.URL)
+			return 404, `{}`, nil
+		}
+		if req.URL.Query().Get("dfid") != "fixeddfid0123456789012" || req.Header.Get("dfid") != "fixeddfid0123456789012" {
+			t.Errorf("song URL did not use session dfid: query=%s header=%s", req.URL.Query().Get("dfid"), req.Header.Get("dfid"))
+		}
+		if req.URL.Query().Get("hash") != "abc123" || req.URL.Query().Get("quality") != "128" {
+			t.Errorf("unexpected params: %s", req.URL.RawQuery)
+		}
+		if req.Header.Get("x-router") != "trackercdn.kugou.com" {
+			t.Errorf("x-router = %q", req.Header.Get("x-router"))
+		}
+		return 200, `{"status":1,"data":{"url":"http://example.com/a.mp3","extName":"mp3"}}`, nil
+	})
+	c.Session.Dfid = "fixeddfid0123456789012"
+	if _, err := c.SongURL(context.Background(), "ABC123", "973001", "32155307", "128", false); err != nil {
+		t.Fatal(err)
+	}
+}

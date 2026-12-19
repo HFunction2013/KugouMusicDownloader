@@ -175,6 +175,7 @@ func TestGUIDownloadJobAllThreeAndStream(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	c.Session.Dfid = "dfid123"
 	c.HTTP = &http.Client{Transport: cliRoundTrip(func(req *http.Request) (*http.Response, error) {
 		body := `{}`
 		switch {

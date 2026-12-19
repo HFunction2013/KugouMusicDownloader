@@ -15,7 +15,7 @@ import (
 	"github.com/HFunction2013/KugouMusicDownloader/internal/kugou"
 )
 
-const version = "0.1.1"
+const version = "0.1.2"
 
 type globalOptions struct {
 	ConfigPath string
