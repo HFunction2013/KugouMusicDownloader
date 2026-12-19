@@ -46,8 +46,15 @@ jobs:
               go build -trimpath -ldflags "-s -w" -o "$dir/$bin" ./cmd/kmd
             cp README.md LICENSE THIRD_PARTY_NOTICES.md "$dir/"
             if [ "$goos" = "windows" ]; then
+              printf '@echo off\r\ncd /d "%%~dp0"\r\nstart "" "%%~dp0kmd.exe" gui %%*\r\n' > "$dir/kmd-gui.bat"
               (cd dist && zip -qr "${name}.zip" "${name}")
             else
+              printf '#!/bin/sh\ncd "$(dirname "$0")"\nexec ./kmd gui "$@"\n' > "$dir/kmd-gui.sh"
+              chmod +x "$dir/kmd-gui.sh"
+              if [ "$goos" = "darwin" ]; then
+                cp "$dir/kmd-gui.sh" "$dir/kmd-gui.command"
+                chmod +x "$dir/kmd-gui.command"
+              fi
               tar -C dist -czf "dist/${name}.tar.gz" "${name}"
             fi
           done

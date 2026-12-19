@@ -14,6 +14,7 @@ import (
 	"image/draw"
 	"image/png"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -48,10 +49,16 @@ func (a *app) cmdGUI(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	httpSrv := &http.Server{Addr: *addr, Handler: srv.routes()}
-	url := "http://" + *addr
-	if strings.HasPrefix(*addr, ":") {
-		url = "http://127.0.0.1" + *addr
+	ln, err := net.Listen("tcp", *addr)
+	if err != nil {
+		return fmt.Errorf("listen %s: %w", *addr, err)
+	}
+	httpSrv := &http.Server{Addr: ln.Addr().String(), Handler: srv.routes()}
+	url := "http://" + ln.Addr().String()
+	if host, port, splitErr := net.SplitHostPort(ln.Addr().String()); splitErr == nil {
+		if host == "" || host == "0.0.0.0" || host == "::" || host == "[::]" {
+			url = "http://127.0.0.1:" + port
+		}
 	}
 	fmt.Printf("KugouMusicDownloader GUI: %s\n", url)
 	fmt.Printf("Downloads: %s\n", srv.outDir)
@@ -61,7 +68,7 @@ func (a *app) cmdGUI(ctx context.Context, args []string) error {
 	}
 	errCh := make(chan error, 1)
 	go func() {
-		if e := httpSrv.ListenAndServe(); e != nil && !errors.Is(e, http.ErrServerClosed) {
+		if e := httpSrv.Serve(ln); e != nil && !errors.Is(e, http.ErrServerClosed) {
 			errCh <- e
 		}
 		close(errCh)

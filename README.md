@@ -90,6 +90,7 @@ this environment is behind a Cloudflare challenge.
 ./kmd decrypt song.kgm --out ./decrypted --remove-source
 
 # 7. Or use the local web GUI
+./kmd                            # no arguments: start the GUI (double-clicking kmd also works)
 ./kmd gui --out ./downloads
 ```
 
@@ -244,8 +245,14 @@ kmd lyric decrypt lyrics/ --out ./lyrics-lrc
 ### Local web GUI
 
 ```bash
+kmd                                      # no arguments: start the GUI with defaults
 kmd gui [--addr 127.0.0.1:8765] [--out <dir>] [--no-open]
 ```
+
+Running `kmd` with no arguments starts the GUI (handy for double-clicking the
+binary). Release archives also include `kmd-gui.bat` on Windows and
+`kmd-gui.sh` / `kmd-gui.command` on Linux/macOS as one-click launchers. Use
+`kmd help` to print the CLI command list.
 
 Starts a self-contained local web UI (Go `net/http` backend plus an embedded
 single-page HTML/JS frontend; no external CDN or network assets). The browser
