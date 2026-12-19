@@ -1,0 +1,362 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/HFunction2013/KugouMusicDownloader/internal/kugou"
+)
+
+type guiPlaylistDownloadRequest struct {
+	PlaylistID   string `json:"playlist_id"`
+	PlaylistName string `json:"playlist_name"`
+	Quality      string `json:"quality"`
+	Lyric        *bool  `json:"lyric"`
+}
+
+func (s *guiServer) handlePlaylistSearch(w http.ResponseWriter, r *http.Request) {
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	if q == "" {
+		writeJSONError(w, http.StatusBadRequest, errors.New("missing query"))
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	resp, err := s.c.Search(ctx, kugou.SearchParams{Keywords: q, Type: "special", Page: 1, PageSize: 30})
+	if err != nil {
+		printAPIErrorHints(err)
+		writeJSONError(w, http.StatusBadGateway, fmt.Errorf("search playlists: %w", err))
+		return
+	}
+	items := kugou.ParsePlaylistSearchItems(resp)
+	out := make([]map[string]any, 0, len(items))
+	for _, it := range items {
+		id := it.GlobalID
+		if id == "" {
+			id = it.SpecialID
+		}
+		if id == "" {
+			continue
+		}
+		out = append(out, map[string]any{
+			"id":          id,
+			"name":        it.Name,
+			"creator":     it.Creator,
+			"song_count":  it.SongCount,
+			"play_count":  it.PlayCount,
+			"special_id":  it.SpecialID,
+			"update_time": it.UpdateTime,
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"query": q, "items": out})
+}
+
+func (s *guiServer) handlePlaylistDetail(w http.ResponseWriter, r *http.Request) {
+	raw := strings.TrimSpace(r.URL.Query().Get("id"))
+	id := extractPlaylistID(raw)
+	if id == "" {
+		writeJSONError(w, http.StatusBadRequest, errors.New("missing playlist id"))
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+
+	var info *kugou.PlaylistInfo
+	if resp, derr := s.c.PlaylistDetail(ctx, []string{id}); derr == nil {
+		info = kugou.ParsePlaylistDetail(resp)
+	}
+	resp, err := s.c.PlaylistTracks(ctx, id, 1, 100)
+	if err != nil {
+		printAPIErrorHints(err)
+		writeJSONError(w, http.StatusBadGateway, fmt.Errorf("fetch playlist tracks: %w", err))
+		return
+	}
+	page := kugou.ParsePlaylistTracks(resp)
+	name := ""
+	creator := ""
+	var count int64
+	var playCount int64
+	var intro, pic string
+	if info != nil {
+		name = info.Name
+		creator = info.Creator
+		count = info.Count
+		playCount = info.PlayCount
+		intro = info.Intro
+		pic = info.Pic
+	}
+	if name == "" {
+		name = id
+	}
+	if count == 0 {
+		count = page.Total
+	}
+	if count == 0 {
+		count = int64(len(page.Tracks))
+	}
+	tracks := make([]map[string]any, 0, len(page.Tracks))
+	for i, t := range page.Tracks {
+		title := t.Name
+		if title == "" && t.Singer != "" && t.SongName != "" {
+			title = t.Singer + " - " + t.SongName
+		}
+		if title == "" {
+			title = t.Hash
+		}
+		tracks = append(tracks, map[string]any{
+			"index":          i + 1,
+			"name":           title,
+			"singer":         t.Singer,
+			"song":           t.SongName,
+			"hash":           t.Hash,
+			"album_id":       t.AlbumID,
+			"album_audio_id": t.AudioID,
+			"duration":       t.Duration,
+			"mv_hash":        t.MVHash,
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"id":            id,
+		"name":          name,
+		"creator":       creator,
+		"count":         count,
+		"play_count":    playCount,
+		"intro":         intro,
+		"pic":           pic,
+		"tracks":        tracks,
+		"preview_limit": 100,
+	})
+}
+
+func (s *guiServer) handlePlaylistDownload(w http.ResponseWriter, r *http.Request) {
+	var in guiPlaylistDownloadRequest
+	if err := decodeJSONBody(r, &in); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err)
+		return
+	}
+	id := extractPlaylistID(in.PlaylistID)
+	if id == "" {
+		writeJSONError(w, http.StatusBadRequest, errors.New("missing playlist id or link"))
+		return
+	}
+	q := normalizeQuality(in.Quality)
+	if !isValidQuality(q) {
+		writeJSONError(w, http.StatusBadRequest, fmt.Errorf("invalid quality %q", q))
+		return
+	}
+	if q == "" {
+		q = "auto"
+	}
+	lyric := true
+	if in.Lyric != nil {
+		lyric = *in.Lyric
+	}
+	req := guiDownloadRequest{
+		Type:         "playlist",
+		PlaylistID:   id,
+		PlaylistName: strings.TrimSpace(in.PlaylistName),
+		Quality:      q,
+		Song:         true,
+		Lyric:        lyric,
+	}
+	s.mu.Lock()
+	s.jobSeq++
+	jobID := fmt.Sprintf("job-%d-%s", s.jobSeq, randomRequestID())
+	now := time.Now().Format(time.RFC3339)
+	job := &guiJob{
+		ID: jobID, Status: "queued", CreatedAt: now, UpdatedAt: now,
+		Request: req, Logs: []string{},
+	}
+	s.jobs[jobID] = job
+	s.mu.Unlock()
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Hour)
+		defer cancel()
+		s.runPlaylistDownloadJob(ctx, job, req)
+	}()
+	snap, _ := s.jobSnapshot(jobID)
+	writeJSON(w, http.StatusAccepted, snap)
+}
+
+func (s *guiServer) runPlaylistDownloadJob(ctx context.Context, job *guiJob, req guiDownloadRequest) {
+	defer func() {
+		if rec := recover(); rec != nil {
+			s.appendJobLog(job, fmt.Sprintf("internal error: %v", rec))
+			s.setJobState(job, "error", nil, fmt.Sprintf("panic: %v", rec))
+		}
+	}()
+	s.setJobState(job, "running", nil, "")
+	id := extractPlaylistID(req.PlaylistID)
+	if id == "" {
+		s.setJobState(job, "error", nil, "missing playlist id")
+		return
+	}
+	logger := &guiJobLogger{s: s, job: job}
+
+	var info *kugou.PlaylistInfo
+	if resp, err := s.c.PlaylistDetail(ctx, []string{id}); err == nil {
+		info = kugou.ParsePlaylistDetail(resp)
+	} else {
+		s.appendJobLog(job, "warning: playlist detail failed: "+err.Error())
+	}
+	playlistName := req.PlaylistName
+	if info != nil && info.Name != "" {
+		playlistName = info.Name
+	}
+	if playlistName == "" {
+		playlistName = id
+	}
+	dirName := sanitizeFileName(playlistName)
+	outDir := filepath.Join(s.outDir, dirName)
+	if err := os.MkdirAll(outDir, 0o755); err != nil {
+		s.setJobState(job, "error", map[string]any{
+			"playlist": map[string]any{"id": id, "name": playlistName},
+		}, "create output directory: "+err.Error())
+		return
+	}
+	s.appendJobLog(job, fmt.Sprintf("Playlist: %s (id=%s)", playlistName, id))
+	s.appendJobLog(job, "Output directory: "+outDir)
+	if info != nil {
+		s.appendJobLog(job, fmt.Sprintf("Creator: %s | Songs: %d | Plays: %d", info.Creator, info.Count, info.PlayCount))
+	}
+
+	// Fetch all tracks page by page.
+	const pageSize = 100
+	var all []kugou.PlaylistTrack
+	processedRaw := 0
+	for page := 1; page <= 500; page++ {
+		resp, err := s.c.PlaylistTracks(ctx, id, page, pageSize)
+		if err != nil {
+			printAPIErrorHints(err)
+			s.setJobState(job, "error", map[string]any{
+				"playlist": map[string]any{"id": id, "name": playlistName},
+				"out_dir":  outDir,
+			}, fmt.Sprintf("fetch playlist tracks page %d: %v", page, err))
+			return
+		}
+		pt := kugou.ParsePlaylistTracks(resp)
+		rawSongs := kugou.AsSlice(pt.Raw["songs"])
+		if len(rawSongs) == 0 {
+			break
+		}
+		processedRaw += len(rawSongs)
+		all = append(all, pt.Tracks...)
+		if pt.Total > 0 && int64(processedRaw) >= pt.Total {
+			break
+		}
+		if len(rawSongs) < pageSize {
+			break
+		}
+	}
+	if len(all) == 0 {
+		s.setJobState(job, "error", map[string]any{
+			"playlist": map[string]any{"id": id, "name": playlistName},
+			"out_dir":  outDir,
+		}, "playlist has no downloadable tracks")
+		return
+	}
+	s.appendJobLog(job, fmt.Sprintf("Tracks: %d", len(all)))
+
+	// Batch privilege queries (10 songs per request) to choose the best available quality.
+	privMap := map[string]*kugou.PrivilegeInfo{}
+	for i := 0; i < len(all); i += 10 {
+		j := i + 10
+		if j > len(all) {
+			j = len(all)
+		}
+		hashes := make([]string, 0, j-i)
+		albums := make([]string, 0, j-i)
+		for _, t := range all[i:j] {
+			hashes = append(hashes, t.Hash)
+			albums = append(albums, t.AlbumID)
+		}
+		infos, _, perr := s.c.PrivilegeLite(ctx, hashes, []string{strings.Join(albums, ",")}, "")
+		if perr != nil {
+			s.appendJobLog(job, "warning: privilege lookup failed: "+perr.Error())
+			continue
+		}
+		for idx := range infos {
+			inf := infos[idx]
+			privMap[inf.Hash] = &inf
+		}
+	}
+
+	downloaded := 0
+	skipped := 0
+	failed := 0
+	type trackFailure struct {
+		Track string `json:"track"`
+		Hash  string `json:"hash"`
+		Error string `json:"error"`
+	}
+	failures := make([]trackFailure, 0)
+	for i, t := range all {
+		if ctx.Err() != nil {
+			s.appendJobLog(job, "Interrupted: "+ctx.Err().Error())
+			break
+		}
+		displayName := t.Name
+		if displayName == "" && t.Singer != "" && t.SongName != "" {
+			displayName = t.Singer + " - " + t.SongName
+		}
+		if displayName == "" {
+			displayName = t.SongName
+		}
+		if displayName == "" {
+			displayName = t.Hash
+		}
+		s.appendJobLog(job, fmt.Sprintf("[%d/%d] %s", i+1, len(all), displayName))
+		meta := songMeta{Hash: t.Hash, AlbumID: t.AlbumID, AlbumAudioID: t.AudioID, Name: displayName}
+		opts := downloadOptions{
+			Quality: req.Quality, OutDir: outDir, KggDB: s.a.opts.KggDB,
+			Lyric: req.Lyric, LyricFormat: "lrc", Msg: logger,
+		}
+		res, err := downloadOne(ctx, s.c, meta, opts, privMap[t.Hash])
+		if err != nil {
+			failed++
+			s.appendJobLog(job, " failed: "+err.Error())
+			failures = append(failures, trackFailure{Track: displayName, Hash: t.Hash, Error: err.Error()})
+			continue
+		}
+		if res.Skipped {
+			skipped++
+			s.appendJobLog(job, " already exists: "+res.Path)
+			continue
+		}
+		downloaded++
+		s.appendJobLog(job, fmt.Sprintf(" saved: %s (quality=%s, size=%s)", res.Path, res.Quality, formatBytes(res.Size)))
+		if req.Lyric && res.LyricPath == "" && res.Note != "" {
+			s.appendJobLog(job, " lyric note: "+res.Note)
+		}
+	}
+	result := map[string]any{
+		"playlist":   map[string]any{"id": id, "name": playlistName},
+		"out_dir":    outDir,
+		"downloaded": downloaded,
+		"skipped":    skipped,
+		"failed":     failed,
+		"failures":   failures,
+		"total":      len(all),
+	}
+	s.appendJobLog(job, fmt.Sprintf("Done. downloaded=%d skipped=%d failed=%d -> %s", downloaded, skipped, failed, outDir))
+	status := "done"
+	errMsg := ""
+	if failed > 0 || ctx.Err() != nil {
+		status = "partial"
+		if downloaded == 0 && skipped == 0 {
+			status = "error"
+		}
+		if failed > 0 {
+			errMsg = fmt.Sprintf("%d track(s) failed", failed)
+		} else {
+			errMsg = ctx.Err().Error()
+		}
+	}
+	s.setJobState(job, status, result, errMsg)
+}

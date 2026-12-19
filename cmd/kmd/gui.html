@@ -157,6 +157,12 @@
   .badge.vip { background: #fff2d9; color: #b26a00; }
   .badge.free { background: #e5f8ec; color: #15803d; }
   .song-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; max-width: 430px; }
+  .playlist-tracks { margin-top: 10px; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: #fff; }
+  .playlist-track { display: flex; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--line); font-size: 13px; align-items: baseline; }
+  .playlist-track:last-child { border-bottom: none; }
+  .playlist-track .idx { width: 30px; flex: 0 0 30px; color: var(--muted); font-size: 12px; }
+  .playlist-track .ptitle { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .playlist-track .pdur { color: var(--muted); font-size: 12px; }
   .empty { text-align: center; color: var(--muted); padding: 36px 12px; font-size: 14px; }
   .job-card {
     background: var(--card);
@@ -301,12 +307,31 @@
     <div id="vipHint" class="hint">登录后可用概念版免费 VIP 权限下载更多歌曲；点击“试听”可在线播放 128k 片段。</div>
   </section>
 
+  <section class="card">
+    <div class="section-head" style="margin-top:0">
+      <h2>歌单下载</h2>
+    </div>
+    <form id="playlistForm" class="search-row">
+      <input id="playlistInput" type="search" placeholder="粘贴歌单链接 / collection_... ID，或输入关键词搜索歌单" autocomplete="off">
+      <button id="playlistBtn" class="btn primary" type="submit">加载 / 搜索歌单</button>
+    </form>
+    <div class="hint">输入歌单链接或 collection_... ID 直接加载曲目；输入关键词搜索歌单。一键下载会把全部歌曲和歌词保存到以歌单命名的子目录。</div>
+  </section>
+
   <section id="resultsSection" class="hidden">
     <div class="section-head">
       <h2 id="resultsTitle">搜索结果</h2>
       <span id="resultsMeta" class="muted"></span>
     </div>
     <div id="results"></div>
+  </section>
+
+  <section id="playlistSection" class="hidden">
+    <div class="section-head">
+      <h2 id="playlistTitle">歌单</h2>
+      <span id="playlistMeta" class="muted"></span>
+    </div>
+    <div id="playlistBox"></div>
   </section>
 
   <section id="jobsSection" class="hidden">
@@ -334,6 +359,8 @@
   const state = {
     loggedIn: false,
     items: [],
+    playlists: [],
+    currentPlaylist: null,
     currentPreviewIndex: -1,
     qrKey: "",
     qrTimer: null,
@@ -677,8 +704,143 @@
     }
   }
 
+  // ---- playlists ----
+  function renderPlaylistSearch(q) {
+    const section = $("playlistSection");
+    const box = $("playlistBox");
+    section.classList.remove("hidden");
+    $("playlistTitle").textContent = "歌单搜索结果";
+    $("playlistMeta").textContent = "“" + q + "” 共 " + state.playlists.length + " 个歌单";
+    if (!state.playlists.length) {
+      box.innerHTML = '<div class="empty">没有找到歌单，换个关键词或粘贴歌单链接试试吧。</div>';
+      return;
+    }
+    box.innerHTML = state.playlists.map((p, i) => {
+      const subParts = [];
+      if (p.creator) subParts.push(escapeHtml(p.creator));
+      if (p.song_count) subParts.push(Number(p.song_count) + " 首");
+      if (p.play_count) subParts.push("播放 " + Number(p.play_count));
+      return '<article class="song-card">' +
+        '<div class="cover">' + escapeHtml((p.name || "?").slice(0, 1).toUpperCase()) + '</div>' +
+        '<div class="song-main">' +
+          '<div class="song-title">' + escapeHtml(p.name || "未命名歌单") + '</div>' +
+          '<div class="song-sub">' + subParts.join(" · ") + '</div>' +
+        '</div>' +
+        '<div class="song-actions">' +
+          '<button class="btn secondary small" data-action="playlist-load" data-index="' + i + '">查看曲目</button>' +
+          '<button class="btn primary small" data-action="playlist-download" data-index="' + i + '">下载歌单（歌曲+歌词）</button>' +
+        '</div>' +
+      '</article>';
+    }).join("");
+  }
+
+  function renderPlaylistDetail(p) {
+    const section = $("playlistSection");
+    const box = $("playlistBox");
+    state.currentPlaylist = p;
+    section.classList.remove("hidden");
+    $("playlistTitle").textContent = "歌单：" + (p.name || p.id);
+    const metaParts = [];
+    if (p.creator) metaParts.push(p.creator);
+    if (p.count) metaParts.push("共 " + p.count + " 首");
+    if (p.play_count) metaParts.push("播放 " + p.play_count);
+    $("playlistMeta").textContent = metaParts.join(" · ");
+    const tracks = p.tracks || [];
+    let html = '<article class="song-card">' +
+      '<div class="cover">' + escapeHtml((p.name || "?").slice(0, 1).toUpperCase()) + '</div>' +
+      '<div class="song-main">' +
+        '<div class="song-title">' + escapeHtml(p.name || p.id) + '</div>' +
+        '<div class="song-sub">' + escapeHtml(p.id) + (p.intro ? " · " + escapeHtml(String(p.intro).slice(0, 100)) : "") + '</div>' +
+      '</div>' +
+      '<div class="song-actions">' +
+        '<button class="btn primary small" data-action="playlist-download-current">下载整个歌单（歌曲+歌词）</button>' +
+      '</div>' +
+    '</article>';
+    if (!tracks.length) {
+      html += '<div class="empty">该歌单暂无曲目，或曲目暂时无法获取。</div>';
+    } else {
+      html += '<div class="playlist-tracks">' + tracks.map((t, i) => {
+        return '<div class="playlist-track">' +
+          '<span class="idx">' + (t.index || (i + 1)) + '</span>' +
+          '<span class="ptitle">' + escapeHtml(t.name || t.hash || "未知歌曲") + '</span>' +
+          '<span class="pdur">' + fmtDuration(t.duration) + '</span>' +
+        '</div>';
+      }).join("") + '</div>';
+      if (Number(p.count) > tracks.length) {
+        html += '<div class="hint">仅预览前 ' + tracks.length + ' 首；下载任务会获取并下载完整歌单。</div>';
+      }
+    }
+    box.innerHTML = html;
+  }
+
+  function isPlaylistIDLike(q) {
+    return /collection_\d+_\d+_\d+/i.test(q) || /kugou\.(com|cn)/i.test(q);
+  }
+
+  async function searchPlaylists(q) {
+    const btn = $("playlistBtn");
+    btn.disabled = true;
+    btn.textContent = "搜索中...";
+    try {
+      const d = await api("/api/playlists/search?q=" + encodeURIComponent(q));
+      state.playlists = d.items || [];
+      state.currentPlaylist = null;
+      renderPlaylistSearch(q);
+      $("playlistSection").scrollIntoView({ behavior: "smooth", block: "nearest" });
+    } catch (e) {
+      toast("搜索歌单失败：" + e.message, true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "加载 / 搜索歌单";
+    }
+  }
+
+  async function loadPlaylist(input) {
+    const btn = $("playlistBtn");
+    btn.disabled = true;
+    btn.textContent = "加载中...";
+    try {
+      const d = await api("/api/playlist?id=" + encodeURIComponent(input));
+      renderPlaylistDetail(d);
+      $("playlistSection").scrollIntoView({ behavior: "smooth", block: "nearest" });
+    } catch (e) {
+      toast("加载歌单失败：" + e.message, true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "加载 / 搜索歌单";
+    }
+  }
+
+  async function doPlaylistSubmit() {
+    const q = $("playlistInput").value.trim();
+    if (!q) { toast("请输入歌单链接、collection_... ID 或关键词", true); return; }
+    if (isPlaylistIDLike(q)) await loadPlaylist(q);
+    else await searchPlaylists(q);
+  }
+
+  async function startPlaylistDownload(id, name) {
+    if (!id) { toast("缺少歌单 ID", true); return; }
+    try {
+      const job = await api("/api/playlist/download", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ playlist_id: id, playlist_name: name || "", quality: "auto", lyric: true }),
+      });
+      addJobCard(job);
+      $("jobsSection").scrollIntoView({ behavior: "smooth", block: "nearest" });
+    } catch (e) {
+      toast("创建歌单下载任务失败：" + e.message, true);
+    }
+  }
+
   // ---- downloads ----
   function describeRequest(req) {
+    if (req.type === "playlist") {
+      const pparts = [];
+      if (req.song) pparts.push("歌曲");
+      if (req.lyric) pparts.push("歌词");
+      return "歌单：" + (req.playlist_name || req.playlist_id || "") + (pparts.length ? " · " + pparts.join(" + ") : "");
+    }
     const parts = [];
     if (req.song) parts.push("歌曲");
     if (req.lyric) parts.push("歌词");
@@ -725,6 +887,18 @@
     statusEl.textContent = map[j.status] || j.status;
     statusEl.className = "job-status " + j.status;
     const lines = [];
+    if (j.result && j.result.playlist) {
+      const p = j.result.playlist;
+      lines.push("歌单：" + (p.name || p.id) + "（" + p.id + "）");
+      if (j.result.out_dir) lines.push("保存目录：" + j.result.out_dir);
+      if (j.result.total != null) {
+        lines.push("进度：下载 " + (j.result.downloaded || 0) + " 首，跳过 " + (j.result.skipped || 0) + " 首，失败 " + (j.result.failed || 0) + " 首 / 共 " + j.result.total + " 首");
+      }
+      if (Array.isArray(j.result.failures) && j.result.failures.length) {
+        const names = j.result.failures.slice(0, 3).map((x) => x.track || x.hash).join("、");
+        lines.push("失败曲目：" + names + (j.result.failures.length > 3 ? " 等 " + j.result.failures.length + " 首" : ""));
+      }
+    }
     if (j.result && j.result.song) {
       const s = j.result.song;
       lines.push("歌曲：" + s.path + (s.skipped ? "（已存在）" : (s.quality ? "（" + s.quality + "）" : "")));
@@ -770,6 +944,22 @@
 
   function wireMain() {
     $("searchForm").addEventListener("submit", (e) => { e.preventDefault(); doSearch(); });
+    $("playlistForm").addEventListener("submit", (e) => { e.preventDefault(); doPlaylistSubmit(); });
+    $("playlistSection").addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-action]");
+      if (!btn) return;
+      const act = btn.dataset.action;
+      if (act === "playlist-load") {
+        const p = state.playlists[Number(btn.dataset.index)];
+        if (p) loadPlaylist(p.id);
+      } else if (act === "playlist-download") {
+        const p = state.playlists[Number(btn.dataset.index)];
+        if (p) startPlaylistDownload(p.id, p.name);
+      } else if (act === "playlist-download-current") {
+        const p = state.currentPlaylist;
+        if (p) startPlaylistDownload(p.id, p.name);
+      }
+    });
     $("results").addEventListener("click", (e) => {
       const btn = e.target.closest("button[data-action]");
       if (!btn) return;

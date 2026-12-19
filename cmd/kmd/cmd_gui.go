@@ -133,6 +133,7 @@ func newGUIServer(a *app, outDir string) (*guiServer, error) {
 }
 
 type guiDownloadRequest struct {
+	Type         string `json:"type,omitempty"`
 	Hash         string `json:"hash"`
 	AlbumID      string `json:"album_id"`
 	AlbumAudioID string `json:"album_audio_id"`
@@ -143,6 +144,8 @@ type guiDownloadRequest struct {
 	Song         bool   `json:"song"`
 	Lyric        bool   `json:"lyric"`
 	MV           bool   `json:"mv"`
+	PlaylistID   string `json:"playlist_id,omitempty"`
+	PlaylistName string `json:"playlist_name,omitempty"`
 }
 
 type guiJob struct {
@@ -226,6 +229,9 @@ func (s *guiServer) routes() http.Handler {
 	mux.HandleFunc("POST /api/login/phone", s.handleLoginPhone)
 	mux.HandleFunc("POST /api/login/password", s.handleLoginPassword)
 	mux.HandleFunc("GET /api/search", s.handleSearch)
+	mux.HandleFunc("GET /api/playlists/search", s.handlePlaylistSearch)
+	mux.HandleFunc("GET /api/playlist", s.handlePlaylistDetail)
+	mux.HandleFunc("POST /api/playlist/download", s.handlePlaylistDownload)
 	mux.HandleFunc("GET /api/stream", s.handleStream)
 	mux.HandleFunc("POST /api/download", s.handleDownload)
 	mux.HandleFunc("GET /api/jobs/{id}", s.handleJob)

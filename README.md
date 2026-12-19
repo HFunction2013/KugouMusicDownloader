@@ -34,9 +34,10 @@ ported to Go with the same signing, encryption, and endpoint behavior.
   selection
 - KGM decryption via bundled Unlock Music `algo/kgm` decoder (KGM v3/v5, with
   optional KGG database for v5), automatic decryption of downloaded KGM files
-- Local web GUI (`kmd gui`): QR/phone/password login, search with candidate
-  list, click-to-preview streaming, and one-click jobs for song + lyrics, MV, or
-  all three at once, with live per-job logs
+- Local web GUI (`kmd gui`): QR/phone/password login, song search with
+  candidate list, click-to-preview streaming, one-click jobs for song + lyrics,
+  MV, or all three at once, and a playlist panel to search/load playlists and
+  download all songs + lyrics in one click, with live per-job logs
 - JSON output mode for scripting where supported
 
 ## Build
@@ -92,7 +93,7 @@ this environment is behind a Cloudflare challenge.
 ./kmd decrypt song.kgm --out ./decrypted --remove-source
 
 # 7. Or use the local web GUI
-./kmd                            # no arguments: start the GUI (double-clicking kmd also works)
+./kmd                            # no arguments: print CLI help
 ./kmd gui --out ./downloads
 ```
 
@@ -258,14 +259,13 @@ kmd lyric decrypt lyrics/ --out ./lyrics-lrc
 ### Local web GUI
 
 ```bash
-kmd                                      # no arguments: start the GUI with defaults
+kmd                                      # no arguments: print CLI help
 kmd gui [--addr 127.0.0.1:8765] [--out <dir>] [--no-open]
 ```
 
-Running `kmd` with no arguments starts the GUI (handy for double-clicking the
-binary). Release archives also include `kmd-gui.bat` on Windows and
-`kmd-gui.sh` / `kmd-gui.command` on Linux/macOS as one-click launchers. Use
-`kmd help` to print the CLI command list.
+Running `kmd` with no arguments prints the CLI help. Release archives also
+include `kmd-gui.bat` on Windows and `kmd-gui.sh` / `kmd-gui.command` on
+Linux/macOS as one-click launchers that explicitly run `kmd gui`.
 
 Starts a self-contained local web UI (Go `net/http` backend plus an embedded
 single-page HTML/JS frontend; no external CDN or network assets). The browser
@@ -288,6 +288,11 @@ What it does:
   `.lrc`; "下载 MV" resolves and downloads the best available MP4; "全部下载"
   runs song + lyrics + MV together. Each request runs as a background job with
   live logs and result paths shown in the page.
+- **Playlists**: the "歌单下载" panel searches playlists by keyword or loads a
+  playlist link / `collection_...` ID directly, previews the first 100 tracks,
+  and downloads the complete playlist (songs + decrypted lyrics by default)
+  into a subdirectory named after the playlist, with live progress and a
+  downloaded/skipped/failed summary.
 
 Downloads use the same pipeline as the CLI (quality fallback, KGM decryption,
 lyric decryption, skip-existing). The GUI shares the CLI's config file, so you
