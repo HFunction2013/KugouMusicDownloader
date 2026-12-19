@@ -5,6 +5,7 @@ go 1.23.3
 require (
 	github.com/mdp/qrterminal/v3 v3.2.1
 	go.uber.org/zap v1.27.0
+	rsc.io/qr v0.2.0
 	unlock-music.dev/cli v0.2.12
 )
 
@@ -29,7 +30,6 @@ require (
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.9.1 // indirect
 	modernc.org/sqlite v1.37.0 // indirect
-	rsc.io/qr v0.2.0 // indirect
 	unlock-music.dev/mmkv v0.1.0 // indirect
 )
 

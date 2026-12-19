@@ -1,0 +1,793 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KugouMusicDownloader · 酷狗概念版下载器</title>
+<style>
+  :root {
+    --bg: #f4f5fb;
+    --card: #ffffff;
+    --text: #1f2430;
+    --muted: #7a8194;
+    --line: #e6e8f0;
+    --brand: #6c5ce7;
+    --brand2: #a55eea;
+    --danger: #e74c3c;
+    --ok: #16a34a;
+    --shadow: 0 8px 28px rgba(31, 36, 48, 0.08);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    padding-bottom: 92px;
+  }
+  header {
+    background: linear-gradient(120deg, #5f4bd8, #9b59d0 55%, #d66bb3);
+    color: #fff;
+    padding: 20px 24px 26px;
+  }
+  .header-inner {
+    max-width: 1120px;
+    margin: 0 auto;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .brand h1 { margin: 0; font-size: 22px; letter-spacing: 0.2px; }
+  .brand p { margin: 4px 0 0; font-size: 13px; opacity: 0.85; }
+  .header-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .pill {
+    padding: 6px 12px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.18);
+    font-size: 13px;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+  }
+  .pill.logged { background: rgba(40, 200, 120, 0.25); }
+  .outdir { font-size: 12px; opacity: 0.85; max-width: 420px; overflow-wrap: anywhere; }
+  main { max-width: 1120px; margin: 22px auto; padding: 0 18px; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    box-shadow: var(--shadow);
+    padding: 18px;
+    margin-bottom: 18px;
+  }
+  .hidden { display: none !important; }
+  .btn {
+    border: 1px solid transparent;
+    border-radius: 10px;
+    padding: 9px 14px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: transform 0.06s ease, filter 0.15s ease;
+    white-space: nowrap;
+  }
+  .btn:hover { filter: brightness(0.97); }
+  .btn:active { transform: translateY(1px); }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .btn.primary { background: var(--brand); color: #fff; }
+  .btn.secondary { background: #eef0ff; color: #4b3dc0; }
+  .btn.accent { background: linear-gradient(120deg, #e0569b, #f0884d); color: #fff; }
+  .btn.ghost { background: #fff; border-color: var(--line); color: var(--text); }
+  .btn.small { padding: 6px 10px; font-size: 12px; border-radius: 8px; }
+  .btn.header-btn { background: #fff; color: #5f4bd8; }
+  .search-row { display: flex; gap: 10px; }
+  .search-row input {
+    flex: 1;
+    min-width: 0;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 12px 14px;
+    font-size: 15px;
+    outline: none;
+    background: #fafbff;
+  }
+  .search-row input:focus { border-color: var(--brand); box-shadow: 0 0 0 3px rgba(108, 92, 231, 0.12); }
+  .search-row .btn { padding: 12px 24px; font-size: 14px; }
+  .hint { color: var(--muted); font-size: 12px; margin-top: 10px; }
+  .tabs { display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; }
+  .tab {
+    border: 1px solid var(--line);
+    background: #fff;
+    color: var(--muted);
+    border-radius: 999px;
+    padding: 7px 14px;
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .tab.active { background: #efeaff; border-color: #d7ceff; color: #5f4bd8; }
+  .login-pane { display: flex; flex-direction: column; gap: 10px; }
+  .qr-wrap { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; }
+  .qr-box {
+    width: 196px; height: 196px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 8px;
+    background: #fff;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .qr-box img { width: 100%; height: 100%; object-fit: contain; }
+  .field-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .field-row input {
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 10px 12px;
+    font-size: 14px;
+    outline: none;
+    background: #fafbff;
+    min-width: 180px;
+  }
+  .field-row input:focus { border-color: var(--brand); }
+  .muted { color: var(--muted); font-size: 13px; line-height: 1.6; }
+  .section-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; margin: 4px 2px 12px; }
+  .section-head h2 { margin: 0; font-size: 17px; }
+  .song-card {
+    display: flex;
+    gap: 14px;
+    align-items: center;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 13px 15px;
+    margin-bottom: 10px;
+    box-shadow: 0 3px 12px rgba(31, 36, 48, 0.04);
+  }
+  .cover {
+    width: 48px; height: 48px; flex: 0 0 48px;
+    border-radius: 12px;
+    background: linear-gradient(135deg, #7b68ee, #d66bb3);
+    color: #fff;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 19px; font-weight: 700;
+  }
+  .song-main { flex: 1; min-width: 0; }
+  .song-title { font-weight: 700; font-size: 15px; overflow-wrap: anywhere; }
+  .song-sub { color: var(--muted); font-size: 12px; margin-top: 4px; overflow-wrap: anywhere; }
+  .badge { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 11px; margin-left: 6px; vertical-align: 1px; }
+  .badge.vip { background: #fff2d9; color: #b26a00; }
+  .badge.free { background: #e5f8ec; color: #15803d; }
+  .song-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; max-width: 430px; }
+  .empty { text-align: center; color: var(--muted); padding: 36px 12px; font-size: 14px; }
+  .job-card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 14px 16px;
+    margin-bottom: 12px;
+    box-shadow: 0 3px 12px rgba(31, 36, 48, 0.04);
+  }
+  .job-head { display: flex; justify-content: space-between; gap: 12px; align-items: center; font-size: 14px; }
+  .job-desc { color: var(--muted); font-size: 12px; margin-top: 4px; overflow-wrap: anywhere; }
+  .job-status { padding: 3px 10px; border-radius: 999px; font-size: 12px; background: #eef0f6; color: #555d70; font-weight: 600; }
+  .job-status.running { background: #e8e4ff; color: #5f4bd8; }
+  .job-status.done { background: #e5f8ec; color: #15803d; }
+  .job-status.partial { background: #fff2d9; color: #b26a00; }
+  .job-status.error { background: #fde8e6; color: #c0392b; }
+  .job-result { margin-top: 8px; font-size: 13px; line-height: 1.7; color: #2d8a55; overflow-wrap: anywhere; }
+  .job-log {
+    margin: 8px 0 0;
+    background: #171a22;
+    color: #cfe3d4;
+    border-radius: 10px;
+    padding: 10px 12px;
+    font-size: 12px;
+    line-height: 1.55;
+    max-height: 150px;
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .player-bar {
+    position: fixed;
+    left: 0; right: 0; bottom: 0;
+    background: rgba(255, 255, 255, 0.96);
+    border-top: 1px solid var(--line);
+    box-shadow: 0 -6px 24px rgba(31, 36, 48, 0.08);
+    backdrop-filter: blur(10px);
+    padding: 10px 18px;
+    display: flex;
+    gap: 16px;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    z-index: 50;
+  }
+  .np { min-width: 180px; max-width: 420px; display: flex; flex-direction: column; gap: 2px; }
+  #npLabel { font-size: 13px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #npSub { font-size: 12px; color: var(--muted); }
+  audio { width: min(480px, 55vw); height: 38px; }
+  .toast {
+    position: fixed;
+    left: 50%;
+    bottom: 102px;
+    transform: translateX(-50%);
+    background: #1f2430;
+    color: #fff;
+    padding: 10px 16px;
+    border-radius: 999px;
+    font-size: 13px;
+    z-index: 100;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2);
+    max-width: 88vw;
+    overflow-wrap: anywhere;
+  }
+  .toast.error { background: #b42318; }
+  @media (max-width: 760px) {
+    .song-card { flex-wrap: wrap; }
+    .song-actions { max-width: none; justify-content: flex-start; }
+    .qr-wrap { justify-content: center; }
+    .np { max-width: 100%; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="header-inner">
+    <div class="brand">
+      <h1>KugouMusicDownloader</h1>
+      <p>酷狗概念版 · 搜索 · 试听 · 歌曲/歌词/MV 一键下载</p>
+    </div>
+    <div class="header-actions">
+      <span id="statusPill" class="pill">未登录</span>
+      <span id="outDir" class="outdir"></span>
+      <button id="loginActionBtn" class="btn header-btn">登录</button>
+    </div>
+  </div>
+</header>
+
+<main>
+  <section id="loginPanel" class="card hidden">
+    <div class="section-head" style="margin-top:0">
+      <h2>登录酷狗账号</h2>
+      <button id="closeLoginBtn" class="btn ghost small">收起</button>
+    </div>
+    <div class="tabs">
+      <button class="tab active" data-tab="qr">二维码登录</button>
+      <button class="tab" data-tab="phone">手机验证码</button>
+      <button class="tab" data-tab="password">账号密码</button>
+    </div>
+
+    <div id="pane-qr" class="login-pane">
+      <div class="qr-wrap">
+        <div class="qr-box"><img id="qrImg" alt="登录二维码"></div>
+        <div style="flex:1; min-width:220px">
+          <div id="qrStatus" class="muted">正在获取二维码...</div>
+          <div class="muted" style="margin-top:8px">打开酷狗音乐 / 酷狗概念版 App 扫一扫，确认后自动登录。</div>
+          <div style="margin-top:12px; display:flex; gap:8px; flex-wrap:wrap">
+            <button id="refreshQrBtn" class="btn primary small">刷新二维码</button>
+          </div>
+          <div id="qrUrl" class="muted" style="margin-top:10px; font-size:11px; overflow-wrap:anywhere"></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="pane-phone" class="login-pane hidden">
+      <div class="field-row">
+        <input id="phoneMobile" type="tel" placeholder="手机号" autocomplete="tel">
+        <button id="sendCodeBtn" class="btn secondary">发送验证码</button>
+      </div>
+      <div class="field-row">
+        <input id="phoneCode" type="text" placeholder="短信验证码" autocomplete="one-time-code">
+        <button id="phoneLoginBtn" class="btn primary">登录</button>
+      </div>
+      <div id="phoneMsg" class="muted"></div>
+    </div>
+
+    <div id="pane-password" class="login-pane hidden">
+      <div class="field-row">
+        <input id="loginUsername" type="text" placeholder="酷狗账号 / 手机号 / 邮箱" autocomplete="username">
+        <input id="loginPassword" type="password" placeholder="密码" autocomplete="current-password">
+        <button id="passwordLoginBtn" class="btn primary">登录</button>
+      </div>
+      <div id="passwordMsg" class="muted"></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <form id="searchForm" class="search-row">
+      <input id="searchInput" type="search" placeholder="输入歌曲名、歌手或关键词，例如：海阔天空" autocomplete="off">
+      <button id="searchBtn" class="btn primary" type="submit">搜索</button>
+    </form>
+    <div class="hint">登录后可用概念版免费 VIP 权限下载更多歌曲；点击“试听”可在线播放 128k 片段。</div>
+  </section>
+
+  <section id="resultsSection" class="hidden">
+    <div class="section-head">
+      <h2 id="resultsTitle">搜索结果</h2>
+      <span id="resultsMeta" class="muted"></span>
+    </div>
+    <div id="results"></div>
+  </section>
+
+  <section id="jobsSection" class="hidden">
+    <div class="section-head">
+      <h2>下载任务</h2>
+      <span class="muted">文件保存到上方显示的下载目录</span>
+    </div>
+    <div id="jobs"></div>
+  </section>
+</main>
+
+<footer class="player-bar">
+  <div class="np">
+    <span id="npLabel">未在播放</span>
+    <span id="npSub">点击歌曲的“试听”开始播放</span>
+  </div>
+  <audio id="player" controls preload="none"></audio>
+</footer>
+
+<div id="toast" class="toast hidden"></div>
+
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const state = {
+    loggedIn: false,
+    items: [],
+    currentPreviewIndex: -1,
+    qrKey: "",
+    qrTimer: null,
+    jobPollers: new Map(),
+    qrStarted: false,
+  };
+
+  function escapeHtml(s) {
+    return String(s == null ? "" : s)
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;")
+      .replaceAll('"', "&quot;")
+      .replaceAll("'", "&#39;");
+  }
+
+  function fmtDuration(sec) {
+    sec = Number(sec) || 0;
+    if (sec <= 0) return "--:--";
+    const m = Math.floor(sec / 60);
+    const s = Math.floor(sec % 60);
+    return String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
+  }
+
+  let toastTimer = null;
+  function toast(msg, isError) {
+    const el = $("toast");
+    el.textContent = msg;
+    el.className = "toast" + (isError ? " error" : "");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.add("hidden"), 3200);
+  }
+
+  async function api(url, opts) {
+    const resp = await fetch(url, opts);
+    let data = null;
+    try { data = await resp.json(); } catch (e) { data = null; }
+    if (!resp.ok) {
+      const msg = data && data.error ? data.error : ("HTTP " + resp.status);
+      throw new Error(msg);
+    }
+    return data;
+  }
+
+  // ---- status / login ----
+  async function loadStatus() {
+    try {
+      const st = await api("/api/status");
+      state.loggedIn = !!st.logged_in;
+      const pill = $("statusPill");
+      if (state.loggedIn) {
+        const who = st.nickname ? st.nickname : ("UID " + st.userid);
+        const vip = st.vip_type ? (" · VIP" + st.vip_type) : "";
+        pill.textContent = "已登录 " + who + vip;
+        pill.className = "pill logged";
+        $("loginPanel").classList.add("hidden");
+        $("loginActionBtn").textContent = "退出登录";
+      } else {
+        pill.textContent = "未登录";
+        pill.className = "pill";
+        $("loginActionBtn").textContent = "登录";
+        $("loginPanel").classList.remove("hidden");
+        if (!state.qrStarted) {
+          state.qrStarted = true;
+          refreshQR();
+        }
+      }
+      $("outDir").textContent = "下载目录：" + (st.out_dir || "");
+    } catch (e) {
+      $("statusPill").textContent = "状态获取失败";
+    }
+  }
+
+  function stopQRPolling() {
+    if (state.qrTimer) {
+      clearInterval(state.qrTimer);
+      state.qrTimer = null;
+    }
+  }
+
+  function startQRPolling() {
+    stopQRPolling();
+    state.qrTimer = setInterval(async () => {
+      if (!state.qrKey) return;
+      try {
+        const r = await api("/api/login/qr-check?key=" + encodeURIComponent(state.qrKey));
+        $("qrStatus").textContent = r.message || ("状态 " + r.status);
+        if (r.status === 4) {
+          stopQRPolling();
+          state.qrKey = "";
+          toast("登录成功");
+          await loadStatus();
+        } else if (r.status === 0) {
+          stopQRPolling();
+        }
+      } catch (e) {
+        $("qrStatus").textContent = "轮询失败：" + e.message;
+      }
+    }, 1500);
+  }
+
+  async function refreshQR() {
+    stopQRPolling();
+    state.qrKey = "";
+    $("qrStatus").textContent = "正在获取二维码...";
+    $("qrImg").style.opacity = "0.35";
+    try {
+      const d = await api("/api/login/qr-key");
+      state.qrKey = d.key;
+      $("qrImg").src = d.qr_data_url;
+      $("qrImg").style.opacity = "1";
+      $("qrUrl").textContent = "扫码链接：" + d.url;
+      $("qrStatus").textContent = "等待扫码";
+      startQRPolling();
+    } catch (e) {
+      $("qrStatus").textContent = "获取二维码失败：" + e.message;
+    }
+  }
+
+  function switchTab(tab) {
+    document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
+    ["qr", "phone", "password"].forEach((t) => {
+      $("pane-" + t).classList.toggle("hidden", t !== tab);
+    });
+  }
+
+  function wireLogin() {
+    document.querySelectorAll(".tab").forEach((b) => {
+      b.addEventListener("click", () => switchTab(b.dataset.tab));
+    });
+    $("refreshQrBtn").addEventListener("click", refreshQR);
+    $("closeLoginBtn").addEventListener("click", () => $("loginPanel").classList.add("hidden"));
+    $("loginActionBtn").addEventListener("click", async () => {
+      if (!state.loggedIn) {
+        $("loginPanel").classList.remove("hidden");
+        if (!state.qrStarted) {
+          state.qrStarted = true;
+          refreshQR();
+        }
+        return;
+      }
+      if (!confirm("确定退出当前登录账号？")) return;
+      try {
+        await api("/api/logout", { method: "POST" });
+        toast("已退出登录");
+        state.qrStarted = false;
+        await loadStatus();
+      } catch (e) {
+        toast("退出失败：" + e.message, true);
+      }
+    });
+
+    $("sendCodeBtn").addEventListener("click", async () => {
+      const mobile = $("phoneMobile").value.trim();
+      if (!mobile) { toast("请输入手机号", true); return; }
+      $("sendCodeBtn").disabled = true;
+      try {
+        const d = await api("/api/login/phone/code", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mobile: mobile }),
+        });
+        $("phoneMsg").textContent = d.message || "验证码已发送";
+        toast("验证码已发送");
+      } catch (e) {
+        $("phoneMsg").textContent = "发送失败：" + e.message;
+        toast("发送失败：" + e.message, true);
+      } finally {
+        $("sendCodeBtn").disabled = false;
+      }
+    });
+
+    $("phoneLoginBtn").addEventListener("click", async () => {
+      const mobile = $("phoneMobile").value.trim();
+      const code = $("phoneCode").value.trim();
+      if (!mobile || !code) { toast("请输入手机号和验证码", true); return; }
+      $("phoneLoginBtn").disabled = true;
+      try {
+        await api("/api/login/phone", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mobile: mobile, code: code }),
+        });
+        toast("登录成功");
+        await loadStatus();
+      } catch (e) {
+        $("phoneMsg").textContent = "登录失败：" + e.message;
+        toast("登录失败：" + e.message, true);
+      } finally {
+        $("phoneLoginBtn").disabled = false;
+      }
+    });
+
+    $("passwordLoginBtn").addEventListener("click", async () => {
+      const username = $("loginUsername").value.trim();
+      const password = $("loginPassword").value;
+      if (!username || !password) { toast("请输入账号和密码", true); return; }
+      $("passwordLoginBtn").disabled = true;
+      try {
+        await api("/api/login/password", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ username: username, password: password }),
+        });
+        toast("登录成功");
+        $("loginPassword").value = "";
+        await loadStatus();
+      } catch (e) {
+        $("passwordMsg").textContent = "登录失败：" + e.message;
+        toast("登录失败：" + e.message, true);
+      } finally {
+        $("passwordLoginBtn").disabled = false;
+      }
+    });
+  }
+
+  // ---- search & preview ----
+  function stopPreview() {
+    const player = $("player");
+    player.pause();
+    player.removeAttribute("src");
+    player.load();
+    state.currentPreviewIndex = -1;
+    $("npLabel").textContent = "未在播放";
+    $("npSub").textContent = "点击歌曲的“试听”开始播放";
+    updatePreviewButtons();
+  }
+
+  function updatePreviewButtons() {
+    const player = $("player");
+    const playing = !player.paused && !player.ended;
+    document.querySelectorAll('#results button[data-action="preview"]').forEach((btn) => {
+      const idx = Number(btn.dataset.index);
+      if (idx === state.currentPreviewIndex && playing) {
+        btn.textContent = "⏸ 暂停";
+      } else {
+        btn.textContent = "▶ 试听";
+      }
+    });
+  }
+
+  function togglePreview(i) {
+    const it = state.items[i];
+    if (!it) return;
+    const player = $("player");
+    if (state.currentPreviewIndex === i) {
+      if (player.paused || player.ended) {
+        player.play().catch((err) => {
+          $("npSub").textContent = "播放失败";
+          toast("试听失败：" + err.message, true);
+        });
+      } else {
+        player.pause();
+      }
+      return;
+    }
+    state.currentPreviewIndex = i;
+    $("npLabel").textContent = (it.singer ? it.singer + " - " : "") + (it.name || "未知歌曲");
+    $("npSub").textContent = "正在加载试听...";
+    const params = new URLSearchParams({
+      hash: it.hash || "",
+      album_id: it.album_id || "",
+      album_audio_id: it.album_audio_id || "",
+      name: (it.singer ? it.singer + " - " : "") + (it.name || ""),
+      quality: "128",
+    });
+    player.src = "/api/stream?" + params.toString();
+    player.play().then(() => {
+      $("npSub").textContent = "试听中（128k）";
+    }).catch((err) => {
+      $("npSub").textContent = "播放失败，可能需要登录或该歌曲受限";
+      toast("试听失败：" + err.message, true);
+    });
+    updatePreviewButtons();
+  }
+
+  function renderResults(q) {
+    stopPreview();
+    const section = $("resultsSection");
+    const box = $("results");
+    section.classList.remove("hidden");
+    $("resultsTitle").textContent = "搜索结果";
+    $("resultsMeta").textContent = "“" + q + "” 共 " + state.items.length + " 首";
+    if (!state.items.length) {
+      box.innerHTML = '<div class="empty">没有找到歌曲，换个关键词试试吧。</div>';
+      return;
+    }
+    box.innerHTML = state.items.map((it, i) => {
+      const title = (it.singer ? it.singer + " - " : "") + (it.name || "未知歌曲");
+      const vip = Number(it.privilege) > 0
+        ? '<span class="badge vip">VIP/付费</span>'
+        : '<span class="badge free">免费</span>';
+      const subParts = [];
+      if (it.album) subParts.push(escapeHtml(it.album));
+      if (it.duration) subParts.push(fmtDuration(it.duration));
+      if (it.ext_name) subParts.push(escapeHtml(String(it.ext_name).toUpperCase()));
+      const mvDisabled = it.album_audio_id ? "" : ' disabled title="缺少 album_audio_id，无法解析 MV"';
+      return '<article class="song-card">' +
+        '<div class="cover">' + escapeHtml((it.singer || it.name || "?").slice(0, 1).toUpperCase()) + '</div>' +
+        '<div class="song-main">' +
+          '<div class="song-title">' + escapeHtml(title) + vip + '</div>' +
+          '<div class="song-sub">' + subParts.join(" · ") + '</div>' +
+        '</div>' +
+        '<div class="song-actions">' +
+          '<button class="btn ghost small" data-action="preview" data-index="' + i + '">▶ 试听</button>' +
+          '<button class="btn primary small" data-action="song" data-index="' + i + '">下载歌曲+歌词</button>' +
+          '<button class="btn secondary small" data-action="mv" data-index="' + i + '"' + mvDisabled + '>下载 MV</button>' +
+          '<button class="btn accent small" data-action="all" data-index="' + i + '">全部下载</button>' +
+        '</div>' +
+      '</article>';
+    }).join("");
+  }
+
+  async function doSearch() {
+    const q = $("searchInput").value.trim();
+    if (!q) { toast("请输入歌曲名或关键词", true); return; }
+    const btn = $("searchBtn");
+    btn.disabled = true;
+    btn.textContent = "搜索中...";
+    try {
+      const d = await api("/api/search?q=" + encodeURIComponent(q));
+      state.items = d.items || [];
+      renderResults(q);
+    } catch (e) {
+      toast("搜索失败：" + e.message, true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "搜索";
+    }
+  }
+
+  // ---- downloads ----
+  function describeRequest(req) {
+    const parts = [];
+    if (req.song) parts.push("歌曲");
+    if (req.lyric) parts.push("歌词");
+    if (req.mv) parts.push("MV");
+    return (req.name ? req.name + " · " : "") + parts.join(" + ");
+  }
+
+  function addJobCard(job) {
+    const section = $("jobsSection");
+    section.classList.remove("hidden");
+    const el = document.createElement("div");
+    el.className = "job-card";
+    el.innerHTML = '<div class="job-head"><strong>任务 ' + escapeHtml(job.id) + '</strong><span class="job-status">排队中</span></div>' +
+      '<div class="job-desc">' + escapeHtml(describeRequest(job.request || {})) + '</div>' +
+      '<div class="job-result"></div><pre class="job-log"></pre>';
+    $("jobs").prepend(el);
+    const obj = { el: el, job: job, timer: null };
+    state.jobPollers.set(job.id, obj);
+    updateJobCard(obj);
+    const poll = async () => {
+      try {
+        const j = await api("/api/jobs/" + encodeURIComponent(job.id));
+        obj.job = j;
+        updateJobCard(obj);
+        if (["done", "partial", "error"].includes(j.status)) {
+          clearInterval(obj.timer);
+          obj.timer = null;
+          if (j.status === "done") toast("下载完成");
+          else if (j.status === "partial") toast("部分下载完成，请查看任务日志", true);
+          else toast("下载失败：" + (j.error || ""), true);
+        }
+      } catch (e) {
+        // keep polling on transient network errors
+      }
+    };
+    poll();
+    obj.timer = setInterval(poll, 800);
+  }
+
+  function updateJobCard(obj) {
+    const j = obj.job;
+    const statusEl = obj.el.querySelector(".job-status");
+    const map = { queued: "排队中", running: "下载中...", done: "完成", partial: "部分完成", error: "失败" };
+    statusEl.textContent = map[j.status] || j.status;
+    statusEl.className = "job-status " + j.status;
+    const lines = [];
+    if (j.result && j.result.song) {
+      const s = j.result.song;
+      lines.push("歌曲：" + s.path + (s.skipped ? "（已存在）" : (s.quality ? "（" + s.quality + "）" : "")));
+      if (s.lyric_path) lines.push("歌词：" + s.lyric_path);
+    }
+    if (j.result && j.result.lyric) lines.push("歌词：" + j.result.lyric.path);
+    if (j.result && j.result.mv) lines.push("MV：" + j.result.mv.path + (j.result.mv.resolution ? "（" + j.result.mv.resolution + "）" : ""));
+    if (j.error) lines.push("错误：" + j.error);
+    obj.el.querySelector(".job-result").innerHTML = lines.map((l) => "<div>" + escapeHtml(l) + "</div>").join("");
+    const logEl = obj.el.querySelector(".job-log");
+    logEl.textContent = (j.logs || []).join("\n");
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+
+  async function startDownload(i, flags) {
+    const it = state.items[i];
+    if (!it) return;
+    if (flags.mv && !it.album_audio_id) {
+      toast("该歌曲缺少 album_audio_id，无法下载 MV", true);
+      return;
+    }
+    const fullName = (it.singer ? it.singer + " - " : "") + (it.name || "");
+    const body = Object.assign({
+      hash: it.hash || "",
+      album_id: it.album_id || "",
+      album_audio_id: it.album_audio_id || "",
+      name: fullName,
+      singer: it.singer || "",
+      song_name: it.name || "",
+    }, flags);
+    try {
+      const job = await api("/api/download", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      addJobCard(job);
+      $("jobsSection").scrollIntoView({ behavior: "smooth", block: "nearest" });
+    } catch (e) {
+      toast("创建下载任务失败：" + e.message, true);
+    }
+  }
+
+  function wireMain() {
+    $("searchForm").addEventListener("submit", (e) => { e.preventDefault(); doSearch(); });
+    $("results").addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-action]");
+      if (!btn) return;
+      const i = Number(btn.dataset.index);
+      const act = btn.dataset.action;
+      if (act === "preview") togglePreview(i);
+      else if (act === "song") startDownload(i, { song: true, lyric: true, mv: false });
+      else if (act === "mv") startDownload(i, { song: false, lyric: false, mv: true });
+      else if (act === "all") startDownload(i, { song: true, lyric: true, mv: true });
+    });
+    const player = $("player");
+    player.addEventListener("play", updatePreviewButtons);
+    player.addEventListener("pause", updatePreviewButtons);
+    player.addEventListener("ended", () => {
+      state.currentPreviewIndex = -1;
+      $("npSub").textContent = "播放结束";
+      updatePreviewButtons();
+    });
+    player.addEventListener("error", () => {
+      if (state.currentPreviewIndex >= 0) {
+        $("npSub").textContent = "试听失败，可能需要登录或该歌曲受限";
+        updatePreviewButtons();
+      }
+    });
+  }
+
+  wireLogin();
+  wireMain();
+  loadStatus();
+})();
+</script>
+</body>
+</html>

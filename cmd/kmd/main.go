@@ -79,6 +79,8 @@ func run(ctx context.Context, args []string) int {
 		cmdErr = a.cmdLyric(ctx, rest[1:])
 	case "decrypt":
 		cmdErr = a.cmdDecrypt(ctx, rest[1:])
+	case "gui":
+		cmdErr = a.cmdGUI(ctx, rest[1:])
 	case "config":
 		cmdErr = a.cmdConfig(ctx, rest[1:])
 	default:
@@ -214,6 +216,7 @@ Commands:
   lyric download [flags] <keywords...>  Download/decrypt lyrics (or use --id/--accesskey)
   lyric decrypt [flags] <path...>       Decrypt local .krc lyric files to .lrc
   decrypt [flags] <path...>       Decrypt local .kgm/.kgma/.vpr or .krc files
+  gui [--addr 127.0.0.1:8765] [--out DIR] [--no-open]  Start local web GUI
   Note: download/download-playlist support --lyric to save lyrics with songs
   config                          Show config path and device identity
 

@@ -32,6 +32,9 @@ ported to Go with the same signing, encryption, and endpoint behavior.
   selection
 - KGM decryption via bundled Unlock Music `algo/kgm` decoder (KGM v3/v5, with
   optional KGG database for v5), automatic decryption of downloaded KGM files
+- Local web GUI (`kmd gui`): QR/phone/password login, search with candidate
+  list, click-to-preview streaming, and one-click jobs for song + lyrics, MV, or
+  all three at once, with live per-job logs
 - JSON output mode for scripting where supported
 
 ## Build
@@ -85,6 +88,9 @@ this environment is behind a Cloudflare challenge.
 
 # 6. Decrypt local KGM files
 ./kmd decrypt song.kgm --out ./decrypted --remove-source
+
+# 7. Or use the local web GUI
+./kmd gui --out ./downloads
 ```
 
 ## Global flags
@@ -234,6 +240,39 @@ kmd lyric download 海阔天空 --stdout
 # Decrypt local KRC files
 kmd lyric decrypt lyrics/ --out ./lyrics-lrc
 ```
+
+### Local web GUI
+
+```bash
+kmd gui [--addr 127.0.0.1:8765] [--out <dir>] [--no-open]
+```
+
+Starts a self-contained local web UI (Go `net/http` backend plus an embedded
+single-page HTML/JS frontend; no external CDN or network assets). The browser
+opens automatically unless `--no-open` is given. Flags:
+
+- `--addr` — listen address (default `127.0.0.1:8765`; bound to localhost only)
+- `--out` / `-o` — download directory (default `./downloads`)
+- `--no-open` — do not launch the browser
+
+What it does:
+
+- **Login**: QR code login (QR rendered from `rsc.io/qr`, polled
+  automatically), SMS verification code, or username/password. The page shows
+  the logged-in nickname and VIP type, and can log out.
+- **Search**: type a song/artist keyword and get a candidate list with
+  singer, album, duration, and free/VIP badge.
+- **Preview**: click "试听" on any candidate; the backend resolves the song URL
+  and proxies audio with HTTP Range support to the browser's audio player.
+- **One-click downloads**: "下载歌曲+歌词" saves the audio file plus decrypted
+  `.lrc`; "下载 MV" resolves and downloads the best available MP4; "全部下载"
+  runs song + lyrics + MV together. Each request runs as a background job with
+  live logs and result paths shown in the page.
+
+Downloads use the same pipeline as the CLI (quality fallback, KGM decryption,
+lyric decryption, skip-existing). The GUI shares the CLI's config file, so you
+can log in from either one. API endpoints are under `/api/*` on the same local
+address. Stop the server with `Ctrl+C`.
 
 ### Decrypt audio files
 
