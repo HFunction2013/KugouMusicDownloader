@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -14,10 +15,42 @@ import (
 )
 
 type guiPlaylistDownloadRequest struct {
-	PlaylistID   string `json:"playlist_id"`
-	PlaylistName string `json:"playlist_name"`
-	Quality      string `json:"quality"`
-	Lyric        *bool  `json:"lyric"`
+	PlaylistID           string `json:"playlist_id"`
+	PlaylistName         string `json:"playlist_name"`
+	Quality              string `json:"quality"`
+	Lyric                *bool  `json:"lyric"`
+	GeneratePlaylistFile *bool  `json:"generate_playlist_file"`
+}
+
+type m3uEntry struct {
+	Path     string
+	Title    string
+	Duration int64
+}
+
+func writeM3U8File(path, playlistName string, entries []m3uEntry) error {
+	var b strings.Builder
+	b.WriteString("\ufeff#EXTM3U\n")
+	b.WriteString("#PLAYLIST:" + playlistName + "\n")
+	for _, e := range entries {
+		title := strings.TrimSpace(e.Title)
+		if title == "" {
+			title = filepath.Base(e.Path)
+		}
+		b.WriteString(fmt.Sprintf("#EXTINF:%d,%s\n", e.Duration, title))
+		b.WriteString(filepath.ToSlash(filepath.Base(e.Path)) + "\n")
+	}
+	return os.WriteFile(path, []byte(b.String()), 0o644)
+}
+
+func normalizeTrackDurationSeconds(ms int64) int64 {
+	if ms <= 0 {
+		return 0
+	}
+	if ms > 10000 {
+		return ms / 1000
+	}
+	return ms
 }
 
 func (s *guiServer) handlePlaylistSearch(w http.ResponseWriter, r *http.Request) {
@@ -64,6 +97,17 @@ func (s *guiServer) handlePlaylistDetail(w http.ResponseWriter, r *http.Request)
 		writeJSONError(w, http.StatusBadRequest, errors.New("missing playlist id"))
 		return
 	}
+	page := 1
+	if v, err := strconv.Atoi(strings.TrimSpace(r.URL.Query().Get("page"))); err == nil && v > 0 {
+		page = v
+	}
+	pageSize := 100
+	if v, err := strconv.Atoi(strings.TrimSpace(r.URL.Query().Get("page_size"))); err == nil && v > 0 {
+		pageSize = v
+	}
+	if pageSize > 300 {
+		pageSize = 300
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 
@@ -71,13 +115,14 @@ func (s *guiServer) handlePlaylistDetail(w http.ResponseWriter, r *http.Request)
 	if resp, derr := s.c.PlaylistDetail(ctx, []string{id}); derr == nil {
 		info = kugou.ParsePlaylistDetail(resp)
 	}
-	resp, err := s.c.PlaylistTracks(ctx, id, 1, 100)
+	resp, err := s.c.PlaylistTracks(ctx, id, page, pageSize)
 	if err != nil {
 		printAPIErrorHints(err)
 		writeJSONError(w, http.StatusBadGateway, fmt.Errorf("fetch playlist tracks: %w", err))
 		return
 	}
-	page := kugou.ParsePlaylistTracks(resp)
+	pt := kugou.ParsePlaylistTracks(resp)
+	rawSongs := kugou.AsSlice(pt.Raw["songs"])
 	name := ""
 	creator := ""
 	var count int64
@@ -95,13 +140,14 @@ func (s *guiServer) handlePlaylistDetail(w http.ResponseWriter, r *http.Request)
 		name = id
 	}
 	if count == 0 {
-		count = page.Total
+		count = pt.Total
 	}
 	if count == 0 {
-		count = int64(len(page.Tracks))
+		count = int64((page-1)*pageSize + len(pt.Tracks))
 	}
-	tracks := make([]map[string]any, 0, len(page.Tracks))
-	for i, t := range page.Tracks {
+	offset := (page - 1) * pageSize
+	tracks := make([]map[string]any, 0, len(pt.Tracks))
+	for i, t := range pt.Tracks {
 		title := t.Name
 		if title == "" && t.Singer != "" && t.SongName != "" {
 			title = t.Singer + " - " + t.SongName
@@ -110,27 +156,42 @@ func (s *guiServer) handlePlaylistDetail(w http.ResponseWriter, r *http.Request)
 			title = t.Hash
 		}
 		tracks = append(tracks, map[string]any{
-			"index":          i + 1,
+			"index":          offset + i + 1,
 			"name":           title,
 			"singer":         t.Singer,
 			"song":           t.SongName,
 			"hash":           t.Hash,
 			"album_id":       t.AlbumID,
 			"album_audio_id": t.AudioID,
-			"duration":       t.Duration,
+			"duration":       normalizeTrackDurationSeconds(t.Duration),
 			"mv_hash":        t.MVHash,
 		})
 	}
+	totalKnown := pt.Total
+	if totalKnown == 0 && info != nil {
+		totalKnown = info.Count
+	}
+	hasMore := false
+	if len(rawSongs) >= pageSize {
+		if totalKnown > 0 {
+			hasMore = int64(offset+len(rawSongs)) < totalKnown
+		} else {
+			hasMore = true
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"id":            id,
-		"name":          name,
-		"creator":       creator,
-		"count":         count,
-		"play_count":    playCount,
-		"intro":         intro,
-		"pic":           pic,
-		"tracks":        tracks,
-		"preview_limit": 100,
+		"id":         id,
+		"name":       name,
+		"creator":    creator,
+		"count":      count,
+		"total":      count,
+		"play_count": playCount,
+		"intro":      intro,
+		"pic":        pic,
+		"tracks":     tracks,
+		"page":       page,
+		"page_size":  pageSize,
+		"has_more":   hasMore,
 	})
 }
 
@@ -157,13 +218,18 @@ func (s *guiServer) handlePlaylistDownload(w http.ResponseWriter, r *http.Reques
 	if in.Lyric != nil {
 		lyric = *in.Lyric
 	}
+	generatePlaylistFile := false
+	if in.GeneratePlaylistFile != nil {
+		generatePlaylistFile = *in.GeneratePlaylistFile
+	}
 	req := guiDownloadRequest{
-		Type:         "playlist",
-		PlaylistID:   id,
-		PlaylistName: strings.TrimSpace(in.PlaylistName),
-		Quality:      q,
-		Song:         true,
-		Lyric:        lyric,
+		Type:                 "playlist",
+		PlaylistID:           id,
+		PlaylistName:         strings.TrimSpace(in.PlaylistName),
+		Quality:              q,
+		Song:                 true,
+		Lyric:                lyric,
+		GeneratePlaylistFile: generatePlaylistFile,
 	}
 	s.mu.Lock()
 	s.jobSeq++
@@ -296,6 +362,7 @@ func (s *guiServer) runPlaylistDownloadJob(ctx context.Context, job *guiJob, req
 		Error string `json:"error"`
 	}
 	failures := make([]trackFailure, 0)
+	m3uEntries := make([]m3uEntry, 0)
 	for i, t := range all {
 		if ctx.Err() != nil {
 			s.appendJobLog(job, "Interrupted: "+ctx.Err().Error())
@@ -326,10 +393,12 @@ func (s *guiServer) runPlaylistDownloadJob(ctx context.Context, job *guiJob, req
 		}
 		if res.Skipped {
 			skipped++
+			m3uEntries = append(m3uEntries, m3uEntry{Path: res.Path, Title: displayName, Duration: normalizeTrackDurationSeconds(t.Duration)})
 			s.appendJobLog(job, " already exists: "+res.Path)
 			continue
 		}
 		downloaded++
+		m3uEntries = append(m3uEntries, m3uEntry{Path: res.Path, Title: displayName, Duration: normalizeTrackDurationSeconds(t.Duration)})
 		s.appendJobLog(job, fmt.Sprintf(" saved: %s (quality=%s, size=%s)", res.Path, res.Quality, formatBytes(res.Size)))
 		if req.Lyric && res.LyricPath == "" && res.Note != "" {
 			s.appendJobLog(job, " lyric note: "+res.Note)
@@ -344,18 +413,33 @@ func (s *guiServer) runPlaylistDownloadJob(ctx context.Context, job *guiJob, req
 		"failures":   failures,
 		"total":      len(all),
 	}
+	playlistFileErr := ""
+	if req.GeneratePlaylistFile && len(m3uEntries) > 0 {
+		m3uPath := filepath.Join(outDir, sanitizeFileName(playlistName)+".m3u8")
+		if err := writeM3U8File(m3uPath, playlistName, m3uEntries); err != nil {
+			playlistFileErr = err.Error()
+			s.appendJobLog(job, "Playlist file failed: "+err.Error())
+		} else {
+			result["playlist_file"] = m3uPath
+			result["playlist_file_entries"] = len(m3uEntries)
+			s.appendJobLog(job, "Saved playlist file: "+m3uPath)
+		}
+	}
 	s.appendJobLog(job, fmt.Sprintf("Done. downloaded=%d skipped=%d failed=%d -> %s", downloaded, skipped, failed, outDir))
 	status := "done"
 	errMsg := ""
-	if failed > 0 || ctx.Err() != nil {
+	if failed > 0 || ctx.Err() != nil || playlistFileErr != "" {
 		status = "partial"
 		if downloaded == 0 && skipped == 0 {
 			status = "error"
 		}
-		if failed > 0 {
+		switch {
+		case failed > 0:
 			errMsg = fmt.Sprintf("%d track(s) failed", failed)
-		} else {
+		case ctx.Err() != nil:
 			errMsg = ctx.Err().Error()
+		case playlistFileErr != "":
+			errMsg = "playlist file: " + playlistFileErr
 		}
 	}
 	s.setJobState(job, status, result, errMsg)

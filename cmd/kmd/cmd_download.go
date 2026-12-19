@@ -143,6 +143,7 @@ func (a *app) cmdDownloadPlaylist(ctx context.Context, args []string) error {
 	keepKGM := fs.Bool("keep-kgm", false, "keep encrypted .kgm files after decryption")
 	strict := fs.Bool("strict", false, "do not fall back to other qualities")
 	jsonOut := fs.Bool("json", false, "output JSON summary")
+	m3u := fs.Bool("m3u", false, "also write a player-compatible .m3u8 playlist file")
 	lyric := fs.Bool("lyric", false, "also download and decrypt lyrics for each song")
 	lyricFormat := fs.String("lyric-format", "lrc", "lyric format to request: lrc (standard) or krc (decrypted KRC text)")
 	lyricRaw := fs.Bool("lyric-raw", false, "with --lyric: keep raw KRC instead of decrypting to LRC")
@@ -312,6 +313,7 @@ func (a *app) cmdDownloadPlaylist(ctx context.Context, args []string) error {
 	results := []*downloadResult{}
 	failures := []trackFailure{}
 	skipped := []trackSkip{}
+	m3uEntries := []m3uEntry{}
 	failed := 0
 	for i, t := range selected {
 		if ctx.Err() != nil {
@@ -342,13 +344,25 @@ func (a *app) cmdDownloadPlaylist(ctx context.Context, args []string) error {
 		if res.Skipped {
 			fmt.Fprintf(msgW, "  already exists: %s\n", res.Path)
 			skipped = append(skipped, trackSkip{Track: displayName, Path: res.Path})
+			m3uEntries = append(m3uEntries, m3uEntry{Path: res.Path, Title: displayName, Duration: normalizeTrackDurationSeconds(t.Duration)})
 			continue
 		}
 		results = append(results, res)
+		m3uEntries = append(m3uEntries, m3uEntry{Path: res.Path, Title: displayName, Duration: normalizeTrackDurationSeconds(t.Duration)})
 		if res.Fallback && res.RequestedQuality != "" && res.RequestedQuality != "auto" && res.Quality != res.RequestedQuality {
 			fmt.Fprintf(msgW, "  saved (fallback): %s\n", res.Path)
 		} else {
 			fmt.Fprintf(msgW, "  saved: %s\n", res.Path)
+		}
+	}
+	m3uPath := ""
+	if *m3u && len(m3uEntries) > 0 {
+		m3uPath = filepath.Join(outDir, sanitizeFileName(playlistName)+".m3u8")
+		if err := writeM3U8File(m3uPath, playlistName, m3uEntries); err != nil {
+			fmt.Fprintf(os.Stderr, "warning: write playlist file failed: %v\n", err)
+			m3uPath = ""
+		} else {
+			fmt.Fprintf(msgW, "Playlist file: %s\n", m3uPath)
 		}
 	}
 	summary := map[string]any{
@@ -358,14 +372,18 @@ func (a *app) cmdDownloadPlaylist(ctx context.Context, args []string) error {
 	}
 	fmt.Fprintf(msgW, "Done. downloaded=%d skipped=%d failed=%d -> %s\n", len(results), len(skipped), failed, outDir)
 	if *jsonOut {
-		printJSON(os.Stdout, map[string]any{
+		out := map[string]any{
 			"playlist": map[string]any{"name": playlistName, "id": id},
 			"out_dir":  outDir,
 			"results":  results,
 			"skipped":  skipped,
 			"failures": failures,
 			"summary":  summary,
-		})
+		}
+		if m3uPath != "" {
+			out["playlist_file"] = m3uPath
+		}
+		printJSON(os.Stdout, out)
 	}
 	if failed > 0 {
 		return fmt.Errorf("%d track(s) failed", failed)

@@ -133,19 +133,20 @@ func newGUIServer(a *app, outDir string) (*guiServer, error) {
 }
 
 type guiDownloadRequest struct {
-	Type         string `json:"type,omitempty"`
-	Hash         string `json:"hash"`
-	AlbumID      string `json:"album_id"`
-	AlbumAudioID string `json:"album_audio_id"`
-	Name         string `json:"name"`
-	Singer       string `json:"singer"`
-	SongName     string `json:"song_name"`
-	Quality      string `json:"quality"`
-	Song         bool   `json:"song"`
-	Lyric        bool   `json:"lyric"`
-	MV           bool   `json:"mv"`
-	PlaylistID   string `json:"playlist_id,omitempty"`
-	PlaylistName string `json:"playlist_name,omitempty"`
+	Type                 string `json:"type,omitempty"`
+	Hash                 string `json:"hash"`
+	AlbumID              string `json:"album_id"`
+	AlbumAudioID         string `json:"album_audio_id"`
+	Name                 string `json:"name"`
+	Singer               string `json:"singer"`
+	SongName             string `json:"song_name"`
+	Quality              string `json:"quality"`
+	Song                 bool   `json:"song"`
+	Lyric                bool   `json:"lyric"`
+	MV                   bool   `json:"mv"`
+	PlaylistID           string `json:"playlist_id,omitempty"`
+	PlaylistName         string `json:"playlist_name,omitempty"`
+	GeneratePlaylistFile bool   `json:"generate_playlist_file,omitempty"`
 }
 
 type guiJob struct {

@@ -158,11 +158,16 @@
   .badge.free { background: #e5f8ec; color: #15803d; }
   .song-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; max-width: 430px; }
   .playlist-tracks { margin-top: 10px; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: #fff; }
-  .playlist-track { display: flex; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--line); font-size: 13px; align-items: baseline; }
+  .playlist-track { display: flex; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--line); font-size: 13px; align-items: center; flex-wrap: wrap; }
   .playlist-track:last-child { border-bottom: none; }
+  .playlist-track.active { background: #f5f3ff; }
   .playlist-track .idx { width: 30px; flex: 0 0 30px; color: var(--muted); font-size: 12px; }
-  .playlist-track .ptitle { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .playlist-track .ptitle { flex: 1; min-width: 120px; overflow-wrap: anywhere; text-align: left; background: none; border: none; padding: 0; font: inherit; color: var(--text); cursor: pointer; }
+  .playlist-track .ptitle:hover { color: var(--brand); text-decoration: underline; }
   .playlist-track .pdur { color: var(--muted); font-size: 12px; }
+  .playlist-track .track-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  .pager { display: flex; justify-content: center; align-items: center; gap: 14px; margin-top: 12px; flex-wrap: wrap; }
+  .check-line { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 13px; color: var(--muted); cursor: pointer; }
   .empty { text-align: center; color: var(--muted); padding: 36px 12px; font-size: 14px; }
   .job-card {
     background: var(--card);
@@ -316,6 +321,7 @@
       <button id="playlistBtn" class="btn primary" type="submit">加载 / 搜索歌单</button>
     </form>
     <div class="hint">输入歌单链接或 collection_... ID 直接加载曲目；输入关键词搜索歌单。一键下载会把全部歌曲和歌词保存到以歌单命名的子目录。</div>
+    <label class="check-line"><input id="playlistM3U" type="checkbox" checked> 下载时同时生成播放器可用的歌单文件（.m3u8）</label>
   </section>
 
   <section id="resultsSection" class="hidden">
@@ -361,6 +367,10 @@
     items: [],
     playlists: [],
     currentPlaylist: null,
+    playlistAllTracks: null,
+    playlistAllTracksId: "",
+    previewQueue: [],
+    previewMode: "",
     currentPreviewIndex: -1,
     qrKey: "",
     qrTimer: null,
@@ -590,12 +600,30 @@
   }
 
   // ---- search & preview ----
+  function trackTitle(t) {
+    if (t.song && t.singer) return t.singer + " - " + t.song;
+    if (t.song) return t.song;
+    if (t.display_name) return t.display_name;
+    if (t.singer && t.name && !String(t.name).startsWith(t.singer + " - ")) return t.singer + " - " + t.name;
+    return t.name || t.hash || "未知歌曲";
+  }
+
+  function trackSongName(t) {
+    return t.song || t.name || "";
+  }
+
+  function trackKey(t) {
+    return (t.hash || "") + "|" + (t.album_audio_id || "");
+  }
+
   function stopPreview() {
     const player = $("player");
     player.pause();
     player.removeAttribute("src");
     player.load();
     state.currentPreviewIndex = -1;
+    state.previewQueue = [];
+    state.previewMode = "";
     $("npLabel").textContent = "未在播放";
     $("npSub").textContent = "点击歌曲的“试听”开始播放";
     updatePreviewButtons();
@@ -604,21 +632,51 @@
   function updatePreviewButtons() {
     const player = $("player");
     const playing = !player.paused && !player.ended;
-    document.querySelectorAll('#results button[data-action="preview"]').forEach((btn) => {
-      const idx = Number(btn.dataset.index);
-      if (idx === state.currentPreviewIndex && playing) {
-        btn.textContent = "⏸ 暂停";
+    const current = state.previewQueue[state.currentPreviewIndex];
+    const currentKey = current ? trackKey(current) : "";
+    document.querySelectorAll('#results button[data-action="preview"], #playlistBox button[data-action="track-preview"], #playlistBox .playlist-track').forEach((el) => {
+      const key = el.dataset.key || "";
+      const same = !!currentKey && key === currentKey;
+      if (el.tagName === "BUTTON") {
+        el.textContent = (same && playing) ? "⏸ 暂停" : "▶ 试听";
       } else {
-        btn.textContent = "▶ 试听";
+        el.classList.toggle("active", same);
       }
     });
+  }
+
+  function playPreviewAt(index) {
+    const q = state.previewQueue || [];
+    const it = q[index];
+    if (!it) return;
+    const player = $("player");
+    state.currentPreviewIndex = index;
+    const suffix = state.previewMode === "playlist" ? "（歌单 " + (index + 1) + "/" + q.length + "）" : "";
+    $("npLabel").textContent = trackTitle(it);
+    $("npSub").textContent = "正在加载试听..." + suffix;
+    const params = new URLSearchParams({
+      hash: it.hash || "",
+      album_id: it.album_id || "",
+      album_audio_id: it.album_audio_id || "",
+      name: trackTitle(it),
+      quality: "128",
+    });
+    player.src = "/api/stream?" + params.toString();
+    player.play().then(() => {
+      $("npSub").textContent = "试听中（128k）" + suffix;
+    }).catch((err) => {
+      $("npSub").textContent = "播放失败，可能需要登录或该歌曲受限";
+      toast("试听失败：" + err.message, true);
+    });
+    updatePreviewButtons();
   }
 
   function togglePreview(i) {
     const it = state.items[i];
     if (!it) return;
     const player = $("player");
-    if (state.currentPreviewIndex === i) {
+    const sameQueue = state.previewMode === "search" && state.previewQueue === state.items;
+    if (sameQueue && state.currentPreviewIndex === i) {
       if (player.paused || player.ended) {
         player.play().catch((err) => {
           $("npSub").textContent = "播放失败";
@@ -627,26 +685,12 @@
       } else {
         player.pause();
       }
+      updatePreviewButtons();
       return;
     }
-    state.currentPreviewIndex = i;
-    $("npLabel").textContent = (it.singer ? it.singer + " - " : "") + (it.name || "未知歌曲");
-    $("npSub").textContent = "正在加载试听...";
-    const params = new URLSearchParams({
-      hash: it.hash || "",
-      album_id: it.album_id || "",
-      album_audio_id: it.album_audio_id || "",
-      name: (it.singer ? it.singer + " - " : "") + (it.name || ""),
-      quality: "128",
-    });
-    player.src = "/api/stream?" + params.toString();
-    player.play().then(() => {
-      $("npSub").textContent = "试听中（128k）";
-    }).catch((err) => {
-      $("npSub").textContent = "播放失败，可能需要登录或该歌曲受限";
-      toast("试听失败：" + err.message, true);
-    });
-    updatePreviewButtons();
+    state.previewMode = "search";
+    state.previewQueue = state.items;
+    playPreviewAt(i);
   }
 
   function renderResults(q) {
@@ -661,7 +705,7 @@
       return;
     }
     box.innerHTML = state.items.map((it, i) => {
-      const title = (it.singer ? it.singer + " - " : "") + (it.name || "未知歌曲");
+      const title = trackTitle(it);
       const vip = Number(it.privilege) > 0
         ? '<span class="badge vip">VIP/付费</span>'
         : '<span class="badge free">免费</span>';
@@ -677,7 +721,7 @@
           '<div class="song-sub">' + subParts.join(" · ") + '</div>' +
         '</div>' +
         '<div class="song-actions">' +
-          '<button class="btn ghost small" data-action="preview" data-index="' + i + '">▶ 试听</button>' +
+          '<button class="btn ghost small" data-action="preview" data-index="' + i + '" data-key="' + escapeHtml(trackKey(it)) + '">▶ 试听</button>' +
           '<button class="btn primary small" data-action="song" data-index="' + i + '">下载歌曲+歌词</button>' +
           '<button class="btn secondary small" data-action="mv" data-index="' + i + '"' + mvDisabled + '>下载 MV</button>' +
           '<button class="btn accent small" data-action="all" data-index="' + i + '">全部下载</button>' +
@@ -737,7 +781,12 @@
   function renderPlaylistDetail(p) {
     const section = $("playlistSection");
     const box = $("playlistBox");
+    const prevId = state.currentPlaylist ? state.currentPlaylist.id : "";
     state.currentPlaylist = p;
+    if (prevId && prevId !== p.id) {
+      state.playlistAllTracks = null;
+      state.playlistAllTracksId = "";
+    }
     section.classList.remove("hidden");
     $("playlistTitle").textContent = "歌单：" + (p.name || p.id);
     const metaParts = [];
@@ -746,6 +795,10 @@
     if (p.play_count) metaParts.push("播放 " + p.play_count);
     $("playlistMeta").textContent = metaParts.join(" · ");
     const tracks = p.tracks || [];
+    const page = Number(p.page) || 1;
+    const pageSize = Number(p.page_size) || 100;
+    const total = Number(p.total || p.count || 0);
+    const totalPages = total > 0 ? Math.max(1, Math.ceil(total / pageSize)) : (p.has_more ? page + 1 : page);
     let html = '<article class="song-card">' +
       '<div class="cover">' + escapeHtml((p.name || "?").slice(0, 1).toUpperCase()) + '</div>' +
       '<div class="song-main">' +
@@ -753,24 +806,124 @@
         '<div class="song-sub">' + escapeHtml(p.id) + (p.intro ? " · " + escapeHtml(String(p.intro).slice(0, 100)) : "") + '</div>' +
       '</div>' +
       '<div class="song-actions">' +
+        '<button class="btn accent small" data-action="playlist-preview-all">▶ 试听歌单</button>' +
         '<button class="btn primary small" data-action="playlist-download-current">下载整个歌单（歌曲+歌词）</button>' +
       '</div>' +
     '</article>';
     if (!tracks.length) {
-      html += '<div class="empty">该歌单暂无曲目，或曲目暂时无法获取。</div>';
+      html += '<div class="empty">本页暂无曲目，或曲目暂时无法获取。</div>';
     } else {
       html += '<div class="playlist-tracks">' + tracks.map((t, i) => {
-        return '<div class="playlist-track">' +
-          '<span class="idx">' + (t.index || (i + 1)) + '</span>' +
-          '<span class="ptitle">' + escapeHtml(t.name || t.hash || "未知歌曲") + '</span>' +
+        const key = trackKey(t);
+        const mvDisabled = t.album_audio_id ? "" : ' disabled title="缺少 album_audio_id，无法下载 MV"';
+        return '<div class="playlist-track" data-key="' + escapeHtml(key) + '">' +
+          '<span class="idx">' + (t.index || ((page - 1) * pageSize + i + 1)) + '</span>' +
+          '<button class="ptitle" data-action="track-title-preview" data-index="' + i + '" data-key="' + escapeHtml(key) + '" title="点击试听">' + escapeHtml(trackTitle(t)) + '</button>' +
           '<span class="pdur">' + fmtDuration(t.duration) + '</span>' +
+          '<span class="track-actions">' +
+            '<button class="btn ghost small" data-action="track-preview" data-index="' + i + '" data-key="' + escapeHtml(key) + '">▶ 试听</button>' +
+            '<button class="btn primary small" data-action="track-song" data-index="' + i + '">下载歌曲+歌词</button>' +
+            '<button class="btn secondary small" data-action="track-mv" data-index="' + i + '"' + mvDisabled + '>下载 MV</button>' +
+          '</span>' +
         '</div>';
       }).join("") + '</div>';
-      if (Number(p.count) > tracks.length) {
-        html += '<div class="hint">仅预览前 ' + tracks.length + ' 首；下载任务会获取并下载完整歌单。</div>';
-      }
     }
+    html += '<div class="pager">' +
+      '<button class="btn ghost small" data-action="playlist-page" data-page="' + (page - 1) + '"' + (page <= 1 ? " disabled" : "") + '>上一页</button>' +
+      '<span class="muted">第 ' + page + ' / ' + totalPages + ' 页 · 本页 ' + tracks.length + ' 首 · 共 ' + total + ' 首</span>' +
+      '<button class="btn ghost small" data-action="playlist-page" data-page="' + (page + 1) + '"' + (p.has_more ? "" : " disabled") + '>下一页</button>' +
+    '</div>';
     box.innerHTML = html;
+    updatePreviewButtons();
+  }
+
+  async function loadAllPlaylistTracks(p) {
+    const all = [];
+    let page = 1;
+    const pageSize = 100;
+    while (page <= 100) {
+      const d = await api("/api/playlist?id=" + encodeURIComponent(p.id) + "&page=" + page + "&page_size=" + pageSize);
+      const tracks = d.tracks || [];
+      all.push(...tracks);
+      if (!d.has_more || !tracks.length) break;
+      page++;
+    }
+    return all;
+  }
+
+  async function ensurePlaylistAllTracks() {
+    const p = state.currentPlaylist;
+    if (!p) return [];
+    if (state.playlistAllTracks && state.playlistAllTracksId === p.id) return state.playlistAllTracks;
+    const all = await loadAllPlaylistTracks(p);
+    state.playlistAllTracks = all;
+    state.playlistAllTracksId = p.id;
+    return all;
+  }
+
+  async function startPlaylistPreview(startPos) {
+    const p = state.currentPlaylist;
+    if (!p) return;
+    $("npLabel").textContent = "正在加载完整歌单...";
+    $("npSub").textContent = "请稍候";
+    let all;
+    try {
+      all = await ensurePlaylistAllTracks();
+    } catch (e) {
+      toast("加载歌单歌曲失败：" + e.message, true);
+      return;
+    }
+    if (!all.length) { toast("该歌单暂无可试听歌曲", true); return; }
+    const pos = Math.max(0, Math.min(Number(startPos) || 0, all.length - 1));
+    state.previewMode = "playlist";
+    state.previewQueue = all;
+    playPreviewAt(pos);
+  }
+
+  async function previewPlaylistTrack(track, localIdx) {
+    const p = state.currentPlaylist;
+    if (!p || !track) return;
+    $("npLabel").textContent = "正在加载完整歌单...";
+    $("npSub").textContent = "请稍候";
+    let all;
+    try {
+      all = await ensurePlaylistAllTracks();
+    } catch (e) {
+      toast("加载歌单歌曲失败：" + e.message, true);
+      return;
+    }
+    if (!all.length) { toast("该歌单暂无可试听歌曲", true); return; }
+    let pos = all.findIndex((x) => trackKey(x) === trackKey(track));
+    if (pos < 0) pos = all.findIndex((x) => x.index === track.index);
+    if (pos < 0) pos = Math.min(localIdx, all.length - 1);
+    const sameQueue = state.previewMode === "playlist" && state.previewQueue === all;
+    state.previewMode = "playlist";
+    state.previewQueue = all;
+    const player = $("player");
+    if (sameQueue && state.currentPreviewIndex === pos) {
+      if (player.paused || player.ended) {
+        player.play().catch((err) => toast("试听失败：" + err.message, true));
+      } else {
+        player.pause();
+      }
+      updatePreviewButtons();
+      return;
+    }
+    playPreviewAt(pos);
+  }
+
+  async function loadPlaylistPage(page) {
+    const p = state.currentPlaylist;
+    if (!p || page < 1) return;
+    try {
+      const d = await api("/api/playlist?id=" + encodeURIComponent(p.id) + "&page=" + page + "&page_size=" + (p.page_size || 100));
+      if (state.currentPlaylist && state.currentPlaylist.id === p.id) {
+        renderPlaylistDetail(d);
+        $("playlistSection").scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    } catch (e) {
+      toast("加载歌单分页失败：" + e.message, true);
+    }
   }
 
   function isPlaylistIDLike(q) {
@@ -800,6 +953,9 @@
     btn.disabled = true;
     btn.textContent = "加载中...";
     try {
+      if (state.previewMode === "playlist") stopPreview();
+      state.playlistAllTracks = null;
+      state.playlistAllTracksId = "";
       const d = await api("/api/playlist?id=" + encodeURIComponent(input));
       renderPlaylistDetail(d);
       $("playlistSection").scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -824,7 +980,7 @@
       const job = await api("/api/playlist/download", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ playlist_id: id, playlist_name: name || "", quality: "auto", lyric: true }),
+        body: JSON.stringify({ playlist_id: id, playlist_name: name || "", quality: "auto", lyric: true, generate_playlist_file: !$("playlistM3U") || $("playlistM3U").checked }),
       });
       addJobCard(job);
       $("jobsSection").scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -891,6 +1047,7 @@
       const p = j.result.playlist;
       lines.push("歌单：" + (p.name || p.id) + "（" + p.id + "）");
       if (j.result.out_dir) lines.push("保存目录：" + j.result.out_dir);
+      if (j.result.playlist_file) lines.push("歌单文件：" + j.result.playlist_file + (j.result.playlist_file_entries ? "（" + j.result.playlist_file_entries + " 首）" : ""));
       if (j.result.total != null) {
         lines.push("进度：下载 " + (j.result.downloaded || 0) + " 首，跳过 " + (j.result.skipped || 0) + " 首，失败 " + (j.result.failed || 0) + " 首 / 共 " + j.result.total + " 首");
       }
@@ -913,21 +1070,20 @@
     logEl.scrollTop = logEl.scrollHeight;
   }
 
-  async function startDownload(i, flags) {
-    const it = state.items[i];
+  async function startDownloadTrack(it, flags) {
     if (!it) return;
     if (flags.mv && !it.album_audio_id) {
       toast("该歌曲缺少 album_audio_id，无法下载 MV", true);
       return;
     }
-    const fullName = (it.singer ? it.singer + " - " : "") + (it.name || "");
+    const fullName = trackTitle(it);
     const body = Object.assign({
       hash: it.hash || "",
       album_id: it.album_id || "",
       album_audio_id: it.album_audio_id || "",
       name: fullName,
       singer: it.singer || "",
-      song_name: it.name || "",
+      song_name: trackSongName(it),
     }, flags);
     try {
       const job = await api("/api/download", {
@@ -940,6 +1096,10 @@
     } catch (e) {
       toast("创建下载任务失败：" + e.message, true);
     }
+  }
+
+  function startDownload(i, flags) {
+    return startDownloadTrack(state.items[i], flags);
   }
 
   function wireMain() {
@@ -958,6 +1118,22 @@
       } else if (act === "playlist-download-current") {
         const p = state.currentPlaylist;
         if (p) startPlaylistDownload(p.id, p.name);
+      } else if (act === "playlist-preview-all") {
+        startPlaylistPreview(0);
+      } else if (act === "playlist-page") {
+        loadPlaylistPage(Number(btn.dataset.page));
+      } else if (act === "track-preview" || act === "track-title-preview") {
+        const p = state.currentPlaylist;
+        const track = p && p.tracks ? p.tracks[Number(btn.dataset.index)] : null;
+        if (track) previewPlaylistTrack(track, Number(btn.dataset.index));
+      } else if (act === "track-song") {
+        const p = state.currentPlaylist;
+        const track = p && p.tracks ? p.tracks[Number(btn.dataset.index)] : null;
+        if (track) startDownloadTrack(track, { song: true, lyric: true, mv: false });
+      } else if (act === "track-mv") {
+        const p = state.currentPlaylist;
+        const track = p && p.tracks ? p.tracks[Number(btn.dataset.index)] : null;
+        if (track) startDownloadTrack(track, { song: false, lyric: false, mv: true });
       }
     });
     $("results").addEventListener("click", (e) => {
@@ -974,12 +1150,25 @@
     player.addEventListener("play", updatePreviewButtons);
     player.addEventListener("pause", updatePreviewButtons);
     player.addEventListener("ended", () => {
+      if (state.previewMode === "playlist" && state.currentPreviewIndex >= 0 && state.currentPreviewIndex + 1 < state.previewQueue.length) {
+        playPreviewAt(state.currentPreviewIndex + 1);
+        return;
+      }
       state.currentPreviewIndex = -1;
       $("npSub").textContent = "播放结束";
       updatePreviewButtons();
     });
     player.addEventListener("error", () => {
       if (state.currentPreviewIndex >= 0) {
+        if (state.previewMode === "playlist" && state.currentPreviewIndex + 1 < state.previewQueue.length) {
+          const failed = state.currentPreviewIndex;
+          $("npSub").textContent = "试听失败，跳到下一首...";
+          toast("试听失败，自动跳到下一首", true);
+          setTimeout(() => {
+            if (state.currentPreviewIndex === failed) playPreviewAt(failed + 1);
+          }, 250);
+          return;
+        }
         $("npSub").textContent = "试听失败，可能需要登录或该歌曲受限";
         updatePreviewButtons();
       }

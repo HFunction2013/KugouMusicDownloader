@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -46,7 +47,15 @@ func TestGUIPlaylistSearchDetailAndDownload(t *testing.T) {
 		case req.URL.Path == "/v3/get_list_info":
 			body = `{"status":1,"data":[{"global_collection_id":"collection_3_1532356915_1145_0","name":"粤语老歌","list_create_username":"tester","count":1,"play_count":12345}]}`
 		case req.URL.Path == "/pubsongs/v2/get_other_list_file_nofilt":
-			body = `{"status":1,"data":{"count":1,"begin_idx":0,"songs":[{"hash":"ABC123","name":"BEYOND - 海阔天空","singername":"BEYOND","album_id":"973001","audio_id":"32155307","timelen":324000}]}}`
+			if req.URL.Query().Get("pagesize") == "1" {
+				if req.URL.Query().Get("begin_idx") == "0" {
+					body = `{"status":1,"data":{"count":2,"begin_idx":0,"songs":[{"hash":"ABC123","name":"BEYOND - 海阔天空","singername":"BEYOND","album_id":"973001","audio_id":"32155307","timelen":324000}]}}`
+				} else {
+					body = `{"status":1,"data":{"count":2,"begin_idx":1,"songs":[{"hash":"DEF456","name":"BEYOND - 光辉岁月","singername":"BEYOND","album_id":"973002","audio_id":"32155308","timelen":300000}]}}`
+				}
+			} else {
+				body = `{"status":1,"data":{"count":1,"begin_idx":0,"songs":[{"hash":"ABC123","name":"BEYOND - 海阔天空","singername":"BEYOND","album_id":"973001","audio_id":"32155307","timelen":324000}]}}`
+			}
 		case req.URL.Path == "/v2/get_res_privilege/lite":
 			body = `{"status":1,"data":[]}`
 		case req.URL.Path == "/v5/url":
@@ -78,7 +87,9 @@ func TestGUIPlaylistSearchDetailAndDownload(t *testing.T) {
 	// Embedded page contains playlist UI.
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
-	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "歌单下载") || !strings.Contains(rec.Body.String(), "/api/playlist/download") {
+	html := rec.Body.String()
+	if rec.Code != 200 || !strings.Contains(html, "歌单下载") || !strings.Contains(html, "/api/playlist/download") ||
+		!strings.Contains(html, "试听歌单") || !strings.Contains(html, "track-song") || !strings.Contains(html, "playlistM3U") {
 		t.Fatalf("index missing playlist UI: code=%d", rec.Code)
 	}
 
@@ -117,6 +128,38 @@ func TestGUIPlaylistSearchDetailAndDownload(t *testing.T) {
 		detail.Tracks[0]["hash"] != "abc123" || detail.Tracks[0]["album_audio_id"] != "32155307" {
 		t.Fatalf("unexpected playlist detail: %+v", detail)
 	}
+	// Pagination: page 1 and page 2 with page_size=1.
+	type pageResp struct {
+		Page     int              `json:"page"`
+		PageSize int              `json:"page_size"`
+		HasMore  bool             `json:"has_more"`
+		Tracks   []map[string]any `json:"tracks"`
+	}
+	for _, tc := range []struct {
+		page      int
+		hasMore   bool
+		hash      string
+		index     float64
+		duration  float64
+		beginJSON string
+	}{
+		{1, true, "abc123", 1, 324, ""},
+		{2, false, "def456", 2, 300, ""},
+	} {
+		rec = httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/playlist?id=collection_3_1532356915_1145_0&page="+strconv.Itoa(tc.page)+"&page_size=1", nil))
+		if rec.Code != 200 {
+			t.Fatalf("playlist page %d code=%d body=%s", tc.page, rec.Code, rec.Body.String())
+		}
+		var pr pageResp
+		if err := json.Unmarshal(rec.Body.Bytes(), &pr); err != nil {
+			t.Fatal(err)
+		}
+		if pr.Page != tc.page || pr.PageSize != 1 || pr.HasMore != tc.hasMore || len(pr.Tracks) != 1 ||
+			pr.Tracks[0]["hash"] != tc.hash || pr.Tracks[0]["index"] != tc.index || pr.Tracks[0]["duration"] != tc.duration {
+			t.Fatalf("unexpected playlist page %d: %+v", tc.page, pr)
+		}
+	}
 
 	// Validation errors.
 	rec = httptest.NewRecorder()
@@ -141,7 +184,7 @@ func TestGUIPlaylistSearchDetailAndDownload(t *testing.T) {
 	}
 
 	// Start playlist download job (lyric omitted defaults to true).
-	reqBody := `{"playlist_id":"https://www.kugou.com/share/collection_3_1532356915_1145_0","quality":"128"}`
+	reqBody := `{"playlist_id":"https://www.kugou.com/share/collection_3_1532356915_1145_0","quality":"128","generate_playlist_file":true}`
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/playlist/download", strings.NewReader(reqBody)))
 	if rec.Code != http.StatusAccepted {
@@ -151,7 +194,7 @@ func TestGUIPlaylistSearchDetailAndDownload(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &job); err != nil || job.ID == "" {
 		t.Fatalf("decode playlist job: %v %s", err, rec.Body.String())
 	}
-	if job.Request.Type != "playlist" || job.Request.PlaylistID != "collection_3_1532356915_1145_0" || !job.Request.Lyric {
+	if job.Request.Type != "playlist" || job.Request.PlaylistID != "collection_3_1532356915_1145_0" || !job.Request.Lyric || !job.Request.GeneratePlaylistFile {
 		t.Fatalf("unexpected job request: %+v", job.Request)
 	}
 	var final *guiJob
@@ -192,6 +235,18 @@ func TestGUIPlaylistSearchDetailAndDownload(t *testing.T) {
 	audio, _ := os.ReadFile(filepath.Join(playlistDir, "BEYOND - 海阔天空.mp3"))
 	if !bytes.Equal(audio, audioBytes) {
 		t.Fatalf("unexpected playlist audio: %q", audio)
+	}
+	m3uPath := filepath.Join(playlistDir, "粤语老歌.m3u8")
+	m3uData, err := os.ReadFile(m3uPath)
+	if err != nil {
+		t.Fatalf("expected m3u8 playlist file: %v", err)
+	}
+	m3uText := string(m3uData)
+	if !strings.Contains(m3uText, "#EXTM3U") || !strings.Contains(m3uText, "#EXTINF:324,BEYOND - 海阔天空") || !strings.Contains(m3uText, "BEYOND - 海阔天空.mp3") {
+		t.Fatalf("unexpected m3u8 content: %q", m3uText)
+	}
+	if final.Result["playlist_file"] != m3uPath {
+		t.Fatalf("expected playlist_file in result, got %v", final.Result["playlist_file"])
 	}
 }
 

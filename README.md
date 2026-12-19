@@ -36,8 +36,10 @@ ported to Go with the same signing, encryption, and endpoint behavior.
   optional KGG database for v5), automatic decryption of downloaded KGM files
 - Local web GUI (`kmd gui`): QR/phone/password login, song search with
   candidate list, click-to-preview streaming, one-click jobs for song + lyrics,
-  MV, or all three at once, and a playlist panel to search/load playlists and
-  download all songs + lyrics in one click, with live per-job logs
+  MV, or all three at once, and a playlist panel with search/load, paged full
+  track preview, sequential playlist playback with click-to-jump, per-track
+  preview/download buttons, one-click full playlist download, and optional
+  player-compatible `.m3u8` playlist output, with live per-job logs
 - JSON output mode for scripting where supported
 
 ## Build
@@ -201,6 +203,7 @@ kmd download-playlist [flags] <playlist-id-or-url>
 Flags: `--quality`, `--out <dir>` / `-o`, `--page-size 100`, `--start 1`,
 `--end N`, `--limit N`, `--list` (list tracks only), `--flat` (do not create a
 playlist-named subdirectory), `--overwrite`, `--keep-kgm`, `--strict`, `--json`,
+`--m3u` (also write a player-compatible `.m3u8` playlist file beside the songs),
 `--lyric`, `--lyric-format`, `--lyric-raw`.
 
 The playlist ID may be a raw `collection_...` identifier or extracted from a
@@ -289,10 +292,15 @@ What it does:
   runs song + lyrics + MV together. Each request runs as a background job with
   live logs and result paths shown in the page.
 - **Playlists**: the "歌单下载" panel searches playlists by keyword or loads a
-  playlist link / `collection_...` ID directly, previews the first 100 tracks,
-  and downloads the complete playlist (songs + decrypted lyrics by default)
-  into a subdirectory named after the playlist, with live progress and a
-  downloaded/skipped/failed summary.
+  playlist link / `collection_...` ID directly. The track list is fully
+  browsable with prev/next paging, each track has 试听 / 下载歌曲+歌词 / 下载 MV
+  buttons like song search results, and "试听歌单" plays the whole playlist in
+  order (click any track title or 试听 to jump to it; auto-advances to the next
+  track). "下载整个歌单（歌曲+歌词）" downloads every track (songs + decrypted
+  lyrics) into a playlist-named subdirectory with live progress and a
+  downloaded/skipped/failed summary. The "生成播放器可用的歌单文件（.m3u8）"
+  checkbox (enabled by default) writes an M3U8 playlist with relative file
+  names for local players.
 
 Downloads use the same pipeline as the CLI (quality fallback, KGM decryption,
 lyric decryption, skip-existing). The GUI shares the CLI's config file, so you
