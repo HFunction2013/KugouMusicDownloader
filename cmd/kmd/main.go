@@ -15,7 +15,7 @@ import (
 	"github.com/HFunction2013/KugouMusicDownloader/internal/kugou"
 )
 
-const version = "0.1.3"
+const version = "0.1.4"
 
 type globalOptions struct {
 	ConfigPath string
@@ -44,8 +44,8 @@ func run(ctx context.Context, args []string) int {
 	}
 	a := &app{opts: gopts}
 	if len(rest) == 0 {
-		// No arguments: start the GUI so double-clicking the binary works.
-		rest = []string{"gui"}
+		printGlobalUsage(os.Stdout)
+		return 0
 	}
 	switch rest[0] {
 	case "help", "-h", "--help":
@@ -187,8 +187,8 @@ func printGlobalUsage(w io.Writer) {
 Console CLI and local web GUI for Kugou Concept Edition (lite API): login, free VIP, search and downloads.
 
 Usage:
-  kmd                              Start the local web GUI (same as "kmd gui")
   kmd [global flags] <command> [options]
+  kmd                              Print this help
 
 Global flags:
   --config <path>    Session/device config file (default: %s)
@@ -218,7 +218,7 @@ Commands:
   lyric download [flags] <keywords...>  Download/decrypt lyrics (or use --id/--accesskey)
   lyric decrypt [flags] <path...>       Decrypt local .krc lyric files to .lrc
   decrypt [flags] <path...>       Decrypt local .kgm/.kgma/.vpr or .krc files
-  gui [--addr 127.0.0.1:8765] [--out DIR] [--no-open]  Start local web GUI (default when run with no arguments)
+  gui [--addr 127.0.0.1:8765] [--out DIR] [--no-open]  Start local web GUI
   Note: download/download-playlist support --lyric to save lyrics with songs
   config                          Show config path and device identity
 
