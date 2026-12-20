@@ -407,7 +407,10 @@ func (s *guiServer) runPlaylistDownloadJob(ctx context.Context, job *guiJob, req
 					continue
 				}
 				s.appendJobLog(job, fmt.Sprintf("[%d/%d] %s", i+1, len(all), displayName))
-				meta := songMeta{Hash: t.Hash, AlbumID: t.AlbumID, AlbumAudioID: t.AudioID, Name: displayName}
+				meta := songMeta{
+					Hash: t.Hash, AlbumID: t.AlbumID, AlbumAudioID: t.AudioID, Name: displayName,
+					SongName: t.SongName, Singer: t.Singer, Duration: t.Duration,
+				}
 				opts := downloadOptions{
 					Quality: req.Quality, OutDir: outDir, KggDB: s.a.opts.KggDB,
 					Lyric: req.Lyric, LyricFormat: "lrc", Msg: logger,

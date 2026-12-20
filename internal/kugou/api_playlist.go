@@ -206,10 +206,14 @@ func ParsePlaylistTracks(resp *Response) *PlaylistTracksPage {
 			}
 			songName = name[idx+3:]
 		}
+		// album_audio_id (also called MixSongID/audioid) is "mixsongid" in
+		// playlist responses. The legacy "audio_id" field identifies a different
+		// identifier and points lyrics/MV lookup at unrelated songs.
+		mixSongID := MapString(m, "mixsongid", "audio_id")
 		page.Tracks = append(page.Tracks, PlaylistTrack{
 			Hash:      hash,
-			AudioID:   MapString(m, "audio_id", "mixsongid"),
-			MixSongID: MapString(m, "mixsongid", "audio_id"),
+			AudioID:   mixSongID,
+			MixSongID: mixSongID,
 			AlbumID:   MapString(m, "album_id"),
 			Name:      name,
 			Singer:    singer,

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/HFunction2013/KugouMusicDownloader/internal/decrypt"
 	"github.com/HFunction2013/KugouMusicDownloader/internal/kugou"
@@ -140,33 +141,342 @@ func (a *app) cmdLyricSearch(ctx context.Context, args []string) error {
 	return nil
 }
 
+// lyricLookup describes the metadata used to find a matching lyric candidate.
+type lyricLookup struct {
+	Keyword      string
+	Song         string
+	Singer       string
+	Hash         string
+	AlbumAudioID int64
+	Duration     int64 // milliseconds
+	ID           string
+	AccessKey    string
+	StrictMatch  bool
+}
+
 // resolveLyricCandidate returns a candidate either from direct credentials or
 // from a lyric search using keyword/hash/album_audio_id.
 func resolveLyricCandidate(ctx context.Context, c *kugou.Client, keyword, hash string, albumAudioID, duration int64, id, accessKey string) (*kugou.LyricCandidate, error) {
-	if id != "" && accessKey != "" {
-		return &kugou.LyricCandidate{ID: id, AccessKey: accessKey}, nil
+	return resolveLyricLookup(ctx, c, lyricLookup{
+		Keyword: keyword, Hash: hash, AlbumAudioID: albumAudioID, Duration: duration, ID: id, AccessKey: accessKey,
+	})
+}
+
+// resolveLyricCandidateForSong finds a lyric candidate and verifies that it
+// belongs to the requested song. It retries with progressively looser search
+// parameters because upstream occasionally returns zero or unrelated results
+// when a hash/album_audio_id/duration combination is not indexed exactly.
+func resolveLyricCandidateForSong(ctx context.Context, c *kugou.Client, q lyricLookup) (*kugou.LyricCandidate, error) {
+	q.StrictMatch = strings.TrimSpace(q.Song) != ""
+	if strings.TrimSpace(q.Keyword) == "" {
+		switch {
+		case q.Singer != "" && q.Song != "":
+			q.Keyword = q.Singer + " - " + q.Song
+		case q.Song != "":
+			q.Keyword = q.Song
+		}
 	}
-	if keyword == "" && hash == "" && albumAudioID == 0 {
+	return resolveLyricLookup(ctx, c, q)
+}
+
+func resolveLyricLookup(ctx context.Context, c *kugou.Client, q lyricLookup) (*kugou.LyricCandidate, error) {
+	q.Keyword = strings.TrimSpace(q.Keyword)
+	q.Song = strings.TrimSpace(q.Song)
+	q.Singer = strings.TrimSpace(q.Singer)
+	q.Hash = strings.TrimSpace(q.Hash)
+	if q.ID != "" && q.AccessKey != "" {
+		return &kugou.LyricCandidate{ID: q.ID, AccessKey: q.AccessKey}, nil
+	}
+	if q.Keyword == "" && q.Hash == "" && q.AlbumAudioID == 0 {
 		return nil, errors.New("missing lyric search keywords/hash or --id/--accesskey")
 	}
-	resp, err := c.LyricSearch(ctx, kugou.LyricSearchParams{
-		Keyword: keyword, Hash: hash, AlbumAudioID: albumAudioID, Duration: duration,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("lyric search: %w", err)
+
+	type attempt struct {
+		keyword      string
+		hash         string
+		albumAudioID int64
+		duration     int64
 	}
-	parsed := kugou.ParseLyricSearch(resp)
-	cand := kugou.PickLyricCandidate(parsed, id)
-	if cand == nil {
-		if id != "" {
-			return nil, fmt.Errorf("lyric candidate id %s not found", id)
+	attempts := []attempt{}
+	seen := map[string]bool{}
+	add := func(keyword, hash string, albumAudioID, duration int64) {
+		if keyword == "" && hash == "" && albumAudioID == 0 {
+			return
 		}
-		return nil, errors.New("no lyric candidates found")
+		key := fmt.Sprintf("%s\x00%s\x00%d\x00%d", keyword, hash, albumAudioID, duration)
+		if seen[key] {
+			return
+		}
+		seen[key] = true
+		attempts = append(attempts, attempt{keyword, hash, albumAudioID, duration})
 	}
-	if cand.AccessKey == "" {
-		return nil, fmt.Errorf("lyric candidate %s has no accesskey", cand.ID)
+	if q.Hash != "" || q.AlbumAudioID != 0 {
+		add(q.Keyword, q.Hash, q.AlbumAudioID, q.Duration)
+		if q.Hash != "" && q.AlbumAudioID != 0 {
+			add(q.Keyword, q.Hash, 0, q.Duration)
+		}
+		if q.AlbumAudioID != 0 {
+			add(q.Keyword, "", q.AlbumAudioID, q.Duration)
+		}
+		if q.Keyword != "" {
+			add(q.Keyword, "", 0, q.Duration)
+			add(q.Keyword, "", 0, 0)
+		}
+	} else {
+		add(q.Keyword, "", 0, q.Duration)
+		if q.Keyword != "" && q.Duration != 0 {
+			add(q.Keyword, "", 0, 0)
+		}
 	}
-	return cand, nil
+
+	sawCandidates := false
+	var lastErr error
+	for _, a := range attempts {
+		resp, err := c.LyricSearch(ctx, kugou.LyricSearchParams{
+			Keyword: a.keyword, Hash: a.hash, AlbumAudioID: a.albumAudioID, Duration: a.duration,
+		})
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		parsed := kugou.ParseLyricSearch(resp)
+		if len(parsed.Candidates)+len(parsed.UGCCandidates) > 0 {
+			sawCandidates = true
+		}
+		var cand *kugou.LyricCandidate
+		if q.StrictMatch {
+			cand = pickMatchingLyricCandidate(parsed, q)
+		} else {
+			cand = kugou.PickLyricCandidate(parsed, q.ID)
+		}
+		if cand == nil {
+			continue
+		}
+		if cand.AccessKey == "" {
+			lastErr = fmt.Errorf("lyric candidate %s has no accesskey", cand.ID)
+			continue
+		}
+		return cand, nil
+	}
+	if q.ID != "" && !sawCandidates && lastErr == nil {
+		return nil, fmt.Errorf("lyric candidate id %s not found", q.ID)
+	}
+	if lastErr != nil && !sawCandidates {
+		return nil, fmt.Errorf("lyric search: %w", lastErr)
+	}
+	if sawCandidates && q.StrictMatch {
+		return nil, fmt.Errorf("no lyric candidate matched song %q (unrelated candidates ignored)", q.Song)
+	}
+	return nil, errors.New("no lyric candidates found")
+}
+
+func normalizeLyricMatchText(s string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(strings.TrimSpace(s)) {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// lyricTitleCore drops bracketed version/alias suffixes such as
+// "(Album Version)" or "(钢琴版)" so those still match the base song title.
+func lyricTitleCore(s string) string {
+	var b strings.Builder
+	depth := 0
+	for _, r := range s {
+		switch r {
+		case '(', '（', '[', '【', '〔':
+			depth++
+			continue
+		case ')', '）', ']', '】', '〕':
+			if depth > 0 {
+				depth--
+			}
+			continue
+		}
+		if depth == 0 {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+func lyricTitleVariants(s string) []string {
+	out := []string{}
+	add := func(v string) {
+		v = normalizeLyricMatchText(v)
+		if v == "" {
+			return
+		}
+		for _, existing := range out {
+			if existing == v {
+				return
+			}
+		}
+		out = append(out, v)
+	}
+	add(s)
+	add(lyricTitleCore(s))
+	// Include aliases/translations inside brackets, e.g. "風のとおり道 (风之通道)".
+	for _, open := range []string{"(", "（", "[", "【", "〔"} {
+		rest := s
+		for {
+			i := strings.Index(rest, open)
+			if i < 0 {
+				break
+			}
+			closeChar := map[string]string{"(": ")", "（": "）", "[": "]", "【": "】", "〔": "〕"}[open]
+			j := strings.Index(rest[i+len(open):], closeChar)
+			if j < 0 {
+				break
+			}
+			inner := rest[i+len(open) : i+len(open)+j]
+			if len(normalizeLyricMatchText(inner)) >= 2 {
+				add(inner)
+			}
+			rest = rest[i+len(open)+j+len(closeChar):]
+		}
+	}
+	return out
+}
+
+func lyricTitleMatches(expected, got string) (bool, int) {
+	ev := lyricTitleVariants(expected)
+	gv := lyricTitleVariants(got)
+	if len(ev) == 0 || len(gv) == 0 {
+		return false, 0
+	}
+	best := 0
+	consider := func(match bool, score int) {
+		if match && score > best {
+			best = score
+		}
+	}
+	for i, a := range ev {
+		for j, b := range gv {
+			switch {
+			case i == 0 && j == 0 && a == b:
+				consider(true, 60)
+			case i < 2 && j < 2 && a == b:
+				consider(true, 50)
+			case i < 2 && j < 2 && (strings.Contains(a, b) || strings.Contains(b, a)):
+				consider(true, 32)
+			case a == b:
+				consider(true, 45)
+			case strings.Contains(a, b) || strings.Contains(b, a):
+				consider(true, 28)
+			}
+		}
+	}
+	return best > 0, best
+}
+
+func lyricSingerMatches(expected, got string) (bool, int) {
+	ex := normalizeLyricMatchText(expected)
+	gx := normalizeLyricMatchText(got)
+	if ex == "" {
+		return true, 0
+	}
+	if gx == "" {
+		return true, 0
+	}
+	if ex == gx {
+		return true, 35
+	}
+	if strings.Contains(ex, gx) || strings.Contains(gx, ex) {
+		return true, 28
+	}
+	splitSinger := func(s string) []string {
+		parts := strings.FieldsFunc(s, func(r rune) bool {
+			switch r {
+			case '、', ',', '，', '&', '/', ';', '；', '|', '+':
+				return true
+			}
+			return false
+		})
+		out := []string{}
+		for _, p := range parts {
+			if n := normalizeLyricMatchText(p); n != "" {
+				out = append(out, n)
+			}
+		}
+		return out
+	}
+	for _, a := range splitSinger(expected) {
+		for _, b := range splitSinger(got) {
+			if a == b {
+				return true, 28
+			}
+			if len(a) >= 2 && len(b) >= 2 && (strings.Contains(a, b) || strings.Contains(b, a)) {
+				return true, 22
+			}
+		}
+	}
+	return false, 0
+}
+
+func pickMatchingLyricCandidate(res *kugou.LyricSearchResult, q lyricLookup) *kugou.LyricCandidate {
+	if res == nil {
+		return nil
+	}
+	type scored struct {
+		cand  *kugou.LyricCandidate
+		score int
+	}
+	items := []scored{}
+	consider := func(cands []kugou.LyricCandidate, official bool) {
+		for i := range cands {
+			c := &cands[i]
+			if q.ID != "" && c.ID == q.ID {
+				items = append(items, scored{c, 10000})
+				continue
+			}
+			tok, ts := lyricTitleMatches(q.Song, c.Song)
+			if q.ID == "" && !tok {
+				continue
+			}
+			sok, ss := lyricSingerMatches(q.Singer, c.Singer)
+			if q.ID == "" && q.Singer != "" && c.Singer != "" && !sok {
+				continue
+			}
+			score := ts + ss
+			if c.ID == res.Proposal {
+				score += 3
+			}
+			if official {
+				score += 2
+			}
+			if q.Duration > 0 && c.Duration > 0 {
+				diff := q.Duration - c.Duration
+				if diff < 0 {
+					diff = -diff
+				}
+				switch {
+				case diff <= 1500:
+					score += 20
+				case diff <= 5000:
+					score += 12
+				case diff <= 10000:
+					score += 5
+				}
+			}
+			items = append(items, scored{c, score})
+		}
+	}
+	consider(res.Candidates, true)
+	consider(res.UGCCandidates, false)
+	if len(items) == 0 {
+		return nil
+	}
+	best := items[0]
+	for _, it := range items[1:] {
+		if it.score > best.score {
+			best = it
+		}
+	}
+	return best.cand
 }
 
 // writeLyricContent saves decoded lyric text (or raw KRC when raw is true).
@@ -435,6 +745,28 @@ func (a *app) cmdLyricDecrypt(ctx context.Context, args []string) error {
 	return nil
 }
 
+func resolveSongFields(name, singer, songName, hash string) (song, artist string) {
+	song = strings.TrimSpace(songName)
+	artist = strings.TrimSpace(singer)
+	name = strings.TrimSpace(name)
+	if song == "" && name != "" && !strings.EqualFold(name, strings.TrimSpace(hash)) {
+		switch {
+		case artist != "" && strings.HasPrefix(name, artist+" - "):
+			song = strings.TrimSpace(strings.TrimPrefix(name, artist+" - "))
+		default:
+			if idx := strings.Index(name, " - "); idx > 0 {
+				if artist == "" {
+					artist = strings.TrimSpace(name[:idx])
+				}
+				song = strings.TrimSpace(name[idx+3:])
+			} else {
+				song = name
+			}
+		}
+	}
+	return song, artist
+}
+
 // attachLyricToDownload downloads lyrics for a downloaded song when --lyric is set.
 func attachLyricToDownload(ctx context.Context, c *kugou.Client, meta songMeta, opts downloadOptions, base string, res *downloadResult) {
 	if !opts.Lyric || res == nil {
@@ -448,8 +780,15 @@ func attachLyricToDownload(ctx context.Context, c *kugou.Client, meta songMeta, 
 	if keyword == "" {
 		keyword = base
 	}
+	songName, singer := resolveSongFields(meta.Name, meta.Singer, meta.SongName, meta.Hash)
+	if songName == "" && base != "" && !strings.EqualFold(base, meta.Hash) {
+		songName, singer = resolveSongFields(base, meta.Singer, meta.SongName, meta.Hash)
+	}
 	albumAudioID, _ := strconv.ParseInt(strings.TrimSpace(meta.AlbumAudioID), 10, 64)
-	cand, err := resolveLyricCandidate(ctx, c, keyword, meta.Hash, albumAudioID, 0, "", "")
+	cand, err := resolveLyricCandidateForSong(ctx, c, lyricLookup{
+		Keyword: keyword, Song: songName, Singer: singer,
+		Hash: meta.Hash, AlbumAudioID: albumAudioID, Duration: meta.Duration,
+	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "warning: lyric for %s: %v\n", base, err)
 		res.Note = joinNotes(res.Note, "lyric failed: "+err.Error())

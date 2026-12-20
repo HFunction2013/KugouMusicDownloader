@@ -208,7 +208,18 @@ func TestGUIPlaylistParallelDownload(t *testing.T) {
 			})
 			return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(bytes.NewReader(payload)), Request: req}, nil
 		case req.URL.Host == "lyrics.kugou.com" && req.URL.Path == "/v1/search":
-			body = `{"status":200,"errcode":200,"keyword":"x","proposal":"1","candidates":[{"id":"1","accesskey":"K","song":"x","singer":"y","duration":100000,"contenttype":1}]}`
+			kw := req.URL.Query().Get("keyword")
+			singer, song := "y", kw
+			if parts := strings.SplitN(kw, " - ", 2); len(parts) == 2 {
+				singer, song = parts[0], parts[1]
+			}
+			payload, _ := json.Marshal(map[string]any{
+				"status": 200, "errcode": 200, "keyword": kw, "proposal": "1",
+				"candidates": []any{map[string]any{
+					"id": "1", "accesskey": "K", "song": song, "singer": singer, "duration": 100000, "contenttype": 1,
+				}},
+			})
+			return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(bytes.NewReader(payload)), Request: req}, nil
 		case req.URL.Host == "lyrics.kugou.com" && req.URL.Path == "/download":
 			payload, _ := json.Marshal(map[string]any{
 				"status": 200, "error_code": 0, "fmt": "lrc", "contenttype": 1, "id": "1",

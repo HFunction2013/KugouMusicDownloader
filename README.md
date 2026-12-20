@@ -261,6 +261,11 @@ Kugou lyrics are served by `https://lyrics.kugou.com`:
   can pass keywords, or specify a candidate directly with `--id` +
   `--accesskey`.
 - `lyric decrypt` decrypts local `.krc` files (or directories) to `.lrc`.
+- Automatic lyric lookup during song/playlist downloads validates candidates by
+  song title, singer, and duration, retries with looser keyword searches when
+  needed, and never saves an unrelated song's lyric. Playlist downloads use the
+  track's `mixsongid` (`album_audio_id`) so lyrics and MVs resolve to the right
+  song.
 - `kmd decrypt` auto-detects `.krc` files as well as KGM/VPR audio files.
 
 ```bash

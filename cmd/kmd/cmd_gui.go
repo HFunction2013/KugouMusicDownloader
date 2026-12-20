@@ -147,6 +147,7 @@ type guiDownloadRequest struct {
 	PlaylistID           string `json:"playlist_id,omitempty"`
 	PlaylistName         string `json:"playlist_name,omitempty"`
 	GeneratePlaylistFile bool   `json:"generate_playlist_file,omitempty"`
+	Duration             int64  `json:"duration_ms,omitempty"`
 }
 
 type guiJob struct {
@@ -723,6 +724,7 @@ func (s *guiServer) runDownloadJob(ctx context.Context, job *guiJob, req guiDown
 	if req.Song {
 		meta := songMeta{
 			Hash: req.Hash, AlbumID: req.AlbumID, AlbumAudioID: req.AlbumAudioID, Name: base,
+			SongName: req.SongName, Singer: req.Singer, Duration: req.Duration,
 		}
 		opts := downloadOptions{
 			Quality: req.Quality, OutDir: s.outDir, KggDB: s.a.opts.KggDB,
@@ -754,7 +756,11 @@ func (s *guiServer) runDownloadJob(ctx context.Context, job *guiJob, req guiDown
 		}
 	} else if req.Lyric {
 		audioID, _ := strconv.ParseInt(req.AlbumAudioID, 10, 64)
-		cand, err := resolveLyricCandidate(ctx, s.c, base, req.Hash, audioID, 0, "", "")
+		songName, singer := resolveSongFields(req.Name, req.Singer, req.SongName, req.Hash)
+		cand, err := resolveLyricCandidateForSong(ctx, s.c, lyricLookup{
+			Keyword: base, Song: songName, Singer: singer,
+			Hash: req.Hash, AlbumAudioID: audioID, Duration: req.Duration,
+		})
 		if err != nil {
 			errs = append(errs, "lyric: "+err.Error())
 			s.appendJobLog(job, "Lyric search failed: "+err.Error())

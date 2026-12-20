@@ -23,6 +23,9 @@ type songMeta struct {
 	AlbumID      string
 	AlbumAudioID string
 	Name         string // base filename, e.g. "BEYOND - 海阔天空"
+	SongName     string // song title without singer/version suffix, used for lyric matching
+	Singer       string
+	Duration     int64 // milliseconds
 }
 
 type downloadOptions struct {

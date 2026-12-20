@@ -98,6 +98,12 @@ func (a *app) cmdDownload(ctx context.Context, args []string) error {
 		if meta.AlbumAudioID == "" {
 			meta.AlbumAudioID = info.AlbumAudioID
 		}
+		if meta.SongName == "" {
+			meta.SongName = info.Name
+		}
+		if meta.Singer == "" {
+			meta.Singer = info.SingerName
+		}
 		if meta.Name == "" {
 			if info.Name != "" {
 				meta.Name = info.Name
@@ -383,7 +389,10 @@ func (a *app) cmdDownloadPlaylist(ctx context.Context, args []string) error {
 					continue
 				}
 				fmt.Fprintf(outWriter, "[%d/%d] %s\n", i+1, len(selected), displayName)
-				meta := songMeta{Hash: t.Hash, AlbumID: t.AlbumID, AlbumAudioID: t.AudioID, Name: displayName}
+				meta := songMeta{
+					Hash: t.Hash, AlbumID: t.AlbumID, AlbumAudioID: t.AudioID, Name: displayName,
+					SongName: t.SongName, Singer: t.Singer, Duration: t.Duration,
+				}
 				opts := downloadOptions{
 					Quality: q, OutDir: outDir, KggDB: a.opts.KggDB,
 					KeepKGM: *keepKGM, Overwrite: *overwrite, Strict: *strict,

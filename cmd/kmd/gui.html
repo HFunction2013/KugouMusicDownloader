@@ -1098,6 +1098,7 @@
       name: fullName,
       singer: it.singer || "",
       song_name: trackSongName(it),
+      duration_ms: Math.round((Number(it.duration) || 0) * 1000),
     }, flags);
     try {
       const job = await api("/api/download", {
