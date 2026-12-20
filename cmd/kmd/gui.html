@@ -324,6 +324,20 @@
     <label class="check-line"><input id="playlistM3U" type="checkbox" checked> 下载时同时生成播放器可用的歌单文件（.m3u8）</label>
   </section>
 
+  <section class="card">
+    <div class="section-head" style="margin-top:0">
+      <h2>下载设置</h2>
+      <span id="settingsPath" class="muted"></span>
+    </div>
+    <div class="field-row">
+      <label for="threadsInput" class="muted">歌单并发下载线程数（1-64）</label>
+      <input id="threadsInput" type="number" min="1" max="64" step="1" value="4" style="min-width:0;width:100px">
+      <button id="saveSettingsBtn" class="btn primary small" type="button">保存</button>
+      <span id="settingsMsg" class="muted"></span>
+    </div>
+    <div class="hint">设置保存在 settings.ini；便携模式下位于程序同目录。默认 4 线程，用于歌曲/歌单批量下载。</div>
+  </section>
+
   <section id="resultsSection" class="hidden">
     <div class="section-head">
       <h2 id="resultsTitle">搜索结果</h2>
@@ -1102,7 +1116,45 @@
     return startDownloadTrack(state.items[i], flags);
   }
 
+  // ---- settings ----
+  async function loadSettings() {
+    try {
+      const st = await api("/api/settings");
+      $("threadsInput").value = st.threads;
+      $("settingsPath").textContent = "settings.ini：" + (st.settings_path || "") + (st.portable ? "（portable）" : "");
+      $("settingsMsg").textContent = "当前：" + st.threads + " 线程";
+    } catch (e) {
+      $("settingsMsg").textContent = "读取设置失败";
+    }
+  }
+
+  async function saveSettings() {
+    const n = Number($("threadsInput").value);
+    if (!Number.isInteger(n) || n < 1 || n > 64) {
+      toast("线程数必须是 1-64 之间的整数", true);
+      return;
+    }
+    const btn = $("saveSettingsBtn");
+    btn.disabled = true;
+    try {
+      const st = await api("/api/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ threads: n }),
+      });
+      $("threadsInput").value = st.threads;
+      $("settingsPath").textContent = "settings.ini：" + (st.settings_path || "") + (st.portable ? "（portable）" : "");
+      $("settingsMsg").textContent = "当前：" + st.threads + " 线程";
+      toast("下载线程数已保存：" + st.threads);
+    } catch (e) {
+      toast("保存设置失败：" + e.message, true);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
   function wireMain() {
+    $("saveSettingsBtn").addEventListener("click", saveSettings);
     $("searchForm").addEventListener("submit", (e) => { e.preventDefault(); doSearch(); });
     $("playlistForm").addEventListener("submit", (e) => { e.preventDefault(); doPlaylistSubmit(); });
     $("playlistSection").addEventListener("click", (e) => {
@@ -1178,6 +1230,7 @@
   wireLogin();
   wireMain();
   loadStatus();
+  loadSettings();
 })();
 </script>
 </body>

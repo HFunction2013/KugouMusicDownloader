@@ -4,13 +4,27 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
+	"sync/atomic"
 
 	"github.com/HFunction2013/KugouMusicDownloader/internal/kugou"
 )
+
+type lockedWriter struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+func (l *lockedWriter) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.w.Write(p)
+}
 
 func (a *app) cmdDownload(ctx context.Context, args []string) error {
 	fs := newFlagSet("download")
@@ -144,6 +158,7 @@ func (a *app) cmdDownloadPlaylist(ctx context.Context, args []string) error {
 	strict := fs.Bool("strict", false, "do not fall back to other qualities")
 	jsonOut := fs.Bool("json", false, "output JSON summary")
 	m3u := fs.Bool("m3u", false, "also write a player-compatible .m3u8 playlist file")
+	threadsFlag := fs.Int("threads", 0, "parallel download workers (0 = use settings.ini, default 4)")
 	lyric := fs.Bool("lyric", false, "also download and decrypt lyrics for each song")
 	lyricFormat := fs.String("lyric-format", "lrc", "lyric format to request: lrc (standard) or krc (decrypted KRC text)")
 	lyricRaw := fs.Bool("lyric-raw", false, "with --lyric: keep raw KRC instead of decrypting to LRC")
@@ -154,9 +169,12 @@ func (a *app) cmdDownloadPlaylist(ctx context.Context, args []string) error {
 	if len(pos) < 1 {
 		return fmt.Errorf("usage: kmd download-playlist [flags] <global_collection_id|share_text>")
 	}
-	id := extractPlaylistID(pos[0])
+	id := resolvePlaylistID(ctx, pos[0])
 	if id == "" {
-		return fmt.Errorf("missing playlist id")
+		return fmt.Errorf("could not resolve playlist id from %q", pos[0])
+	}
+	if *threadsFlag < 0 || (*threadsFlag > 0 && *threadsFlag < minDownloadThreads) || *threadsFlag > maxDownloadThreads {
+		return fmt.Errorf("invalid --threads %d (expected %d-%d)", *threadsFlag, minDownloadThreads, maxDownloadThreads)
 	}
 	q := normalizeQuality(*quality)
 	if !isValidQuality(q) {
@@ -310,39 +328,98 @@ func (a *app) cmdDownloadPlaylist(ctx context.Context, args []string) error {
 		Track string `json:"track"`
 		Path  string `json:"path"`
 	}
+	threads := *threadsFlag
+	if threads == 0 {
+		threads = loadSettingsForConfig(a.opts.ConfigPath).Threads
+	}
+	if threads < minDownloadThreads || threads > maxDownloadThreads {
+		threads = defaultDownloadThreads
+	}
+	if threads > len(selected) {
+		threads = len(selected)
+	}
+	outWriter := &lockedWriter{w: msgW}
+	fmt.Fprintf(outWriter, "Downloading with %d thread(s)\n", threads)
+
 	results := []*downloadResult{}
 	failures := []trackFailure{}
 	skipped := []trackSkip{}
 	m3uEntries := []m3uEntry{}
 	failed := 0
-	for i, t := range selected {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		displayName := t.Name
-		if displayName == "" {
-			displayName = t.SongName
-		}
-		fmt.Fprintf(msgW, "[%d/%d] %s\n", i+1, len(selected), displayName)
-		meta := songMeta{Hash: t.Hash, AlbumID: t.AlbumID, AlbumAudioID: t.AudioID, Name: displayName}
-		if meta.Name == "" && t.Singer != "" && t.SongName != "" {
-			meta.Name = t.Singer + " - " + t.SongName
-		}
-		opts := downloadOptions{
-			Quality: q, OutDir: outDir, KggDB: a.opts.KggDB,
-			KeepKGM: *keepKGM, Overwrite: *overwrite, Strict: *strict,
-			JSONOut: *jsonOut, Msg: msgW,
-			Lyric: *lyric, LyricFormat: *lyricFormat, LyricRaw: *lyricRaw,
-		}
-		res, derr := downloadOne(ctx, c, meta, opts, privMap[t.Hash])
-		if derr != nil {
+
+	type trackOutcome struct {
+		track       kugou.PlaylistTrack
+		displayName string
+		res         *downloadResult
+		err         error
+	}
+	outcomes := make([]trackOutcome, len(selected))
+	var nextIndex atomic.Int64
+	var wg sync.WaitGroup
+	for w := 0; w < threads; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				i := int(nextIndex.Add(1)) - 1
+				if i >= len(selected) {
+					return
+				}
+				t := selected[i]
+				displayName := t.Name
+				if displayName == "" {
+					displayName = t.SongName
+				}
+				if displayName == "" && t.Singer != "" && t.SongName != "" {
+					displayName = t.Singer + " - " + t.SongName
+				}
+				if displayName == "" {
+					displayName = t.Hash
+				}
+				outcomes[i].track = t
+				outcomes[i].displayName = displayName
+				if ctx.Err() != nil {
+					outcomes[i].err = ctx.Err()
+					continue
+				}
+				fmt.Fprintf(outWriter, "[%d/%d] %s\n", i+1, len(selected), displayName)
+				meta := songMeta{Hash: t.Hash, AlbumID: t.AlbumID, AlbumAudioID: t.AudioID, Name: displayName}
+				opts := downloadOptions{
+					Quality: q, OutDir: outDir, KggDB: a.opts.KggDB,
+					KeepKGM: *keepKGM, Overwrite: *overwrite, Strict: *strict,
+					JSONOut: *jsonOut, Msg: outWriter,
+					Lyric: *lyric, LyricFormat: *lyricFormat, LyricRaw: *lyricRaw,
+				}
+				res, derr := downloadOne(ctx, c, meta, opts, privMap[t.Hash])
+				outcomes[i].res = res
+				outcomes[i].err = derr
+			}
+		}()
+	}
+	wg.Wait()
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+
+	// Collect outcomes in playlist order so summaries and M3U8 entries are stable.
+	for i := range outcomes {
+		o := &outcomes[i]
+		displayName := o.displayName
+		t := o.track
+		if o.err != nil {
 			failed++
-			fmt.Fprintf(os.Stderr, "  failed: %v\n", derr)
-			failures = append(failures, trackFailure{Track: displayName, Hash: t.Hash, Error: derr.Error()})
+			fmt.Fprintf(os.Stderr, "  failed [%s]: %v\n", displayName, o.err)
+			failures = append(failures, trackFailure{Track: displayName, Hash: t.Hash, Error: o.err.Error()})
+			continue
+		}
+		res := o.res
+		if res == nil {
+			failed++
+			failures = append(failures, trackFailure{Track: displayName, Hash: t.Hash, Error: "empty download result"})
 			continue
 		}
 		if res.Skipped {
-			fmt.Fprintf(msgW, "  already exists: %s\n", res.Path)
+			fmt.Fprintf(outWriter, "  already exists: %s\n", res.Path)
 			skipped = append(skipped, trackSkip{Track: displayName, Path: res.Path})
 			m3uEntries = append(m3uEntries, m3uEntry{Path: res.Path, Title: displayName, Duration: normalizeTrackDurationSeconds(t.Duration)})
 			continue
@@ -350,9 +427,9 @@ func (a *app) cmdDownloadPlaylist(ctx context.Context, args []string) error {
 		results = append(results, res)
 		m3uEntries = append(m3uEntries, m3uEntry{Path: res.Path, Title: displayName, Duration: normalizeTrackDurationSeconds(t.Duration)})
 		if res.Fallback && res.RequestedQuality != "" && res.RequestedQuality != "auto" && res.Quality != res.RequestedQuality {
-			fmt.Fprintf(msgW, "  saved (fallback): %s\n", res.Path)
+			fmt.Fprintf(outWriter, "  saved (fallback): %s\n", res.Path)
 		} else {
-			fmt.Fprintf(msgW, "  saved: %s\n", res.Path)
+			fmt.Fprintf(outWriter, "  saved: %s\n", res.Path)
 		}
 	}
 	m3uPath := ""

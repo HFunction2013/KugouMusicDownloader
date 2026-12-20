@@ -15,13 +15,14 @@ import (
 	"github.com/HFunction2013/KugouMusicDownloader/internal/kugou"
 )
 
-const version = "0.1.5"
+const version = "0.1.6"
 
 type globalOptions struct {
-	ConfigPath string
-	Debug      bool
-	Timeout    time.Duration
-	KggDB      string
+	ConfigPath     string
+	ConfigExplicit bool
+	Debug          bool
+	Timeout        time.Duration
+	KggDB          string
 }
 
 type app struct {
@@ -83,6 +84,12 @@ func run(ctx context.Context, args []string) int {
 		cmdErr = a.cmdGUI(ctx, rest[1:])
 	case "config":
 		cmdErr = a.cmdConfig(ctx, rest[1:])
+	case "portable":
+		cmdErr = a.cmdPortable(ctx, rest[1:])
+	case "settings":
+		cmdErr = a.cmdSettings(ctx, rest[1:])
+	case "threads":
+		cmdErr = a.cmdThreads(ctx, rest[1:])
 	default:
 		fmt.Fprintf(os.Stderr, "unknown command: %s\n\n", rest[0])
 		printGlobalUsage(os.Stderr)
@@ -103,7 +110,7 @@ func run(ctx context.Context, args []string) int {
 }
 
 func extractGlobalOptions(args []string) (globalOptions, []string, error) {
-	opts := globalOptions{ConfigPath: kugou.DefaultConfigPath(), Timeout: 30 * time.Second}
+	opts := globalOptions{Timeout: 30 * time.Second}
 	out := make([]string, 0, len(args))
 	afterDashDash := false
 	for i := 0; i < len(args); i++ {
@@ -123,9 +130,11 @@ func extractGlobalOptions(args []string) (globalOptions, []string, error) {
 				return opts, nil, fmt.Errorf("--config requires a value")
 			}
 			opts.ConfigPath = args[i+1]
+			opts.ConfigExplicit = true
 			i++
 		case strings.HasPrefix(a, "--config="):
 			opts.ConfigPath = strings.TrimPrefix(a, "--config=")
+			opts.ConfigExplicit = true
 		case a == "--debug":
 			opts.Debug = true
 		case a == "--timeout":
@@ -155,6 +164,9 @@ func extractGlobalOptions(args []string) (globalOptions, []string, error) {
 		default:
 			out = append(out, a)
 		}
+	}
+	if !opts.ConfigExplicit {
+		opts.ConfigPath = resolveConfigPath()
 	}
 	return opts, out, nil
 }
@@ -221,7 +233,11 @@ Commands:
   gui [--addr 127.0.0.1:8765] [--out DIR] [--no-open]  Start local web GUI
   Note: download/download-playlist support --lyric to save lyrics with songs
   config                          Show config path and device identity
+  portable [on|off|status]        Toggle portable mode (config + settings.ini next to executable)
+  settings [show]                 Show settings.ini path, portable state and download threads
+  settings threads <N>            Set playlist download threads (1-64, default 4) in settings.ini
+  threads [N]                     Alias for "settings threads"
 
 Run "kmd <command> -h" for command-specific options.
-`, version, kugou.DefaultConfigPath())
+`, version, resolveConfigPath())
 }

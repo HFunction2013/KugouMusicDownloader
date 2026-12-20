@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/HFunction2013/KugouMusicDownloader/internal/kugou"
@@ -92,8 +94,7 @@ func (s *guiServer) handlePlaylistSearch(w http.ResponseWriter, r *http.Request)
 
 func (s *guiServer) handlePlaylistDetail(w http.ResponseWriter, r *http.Request) {
 	raw := strings.TrimSpace(r.URL.Query().Get("id"))
-	id := extractPlaylistID(raw)
-	if id == "" {
+	if raw == "" {
 		writeJSONError(w, http.StatusBadRequest, errors.New("missing playlist id"))
 		return
 	}
@@ -110,6 +111,11 @@ func (s *guiServer) handlePlaylistDetail(w http.ResponseWriter, r *http.Request)
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
+	id := resolvePlaylistID(ctx, raw)
+	if id == "" {
+		writeJSONError(w, http.StatusBadRequest, errors.New("无法从歌单链接解析出歌单 ID"))
+		return
+	}
 
 	var info *kugou.PlaylistInfo
 	if resp, derr := s.c.PlaylistDetail(ctx, []string{id}); derr == nil {
@@ -201,9 +207,11 @@ func (s *guiServer) handlePlaylistDownload(w http.ResponseWriter, r *http.Reques
 		writeJSONError(w, http.StatusBadRequest, err)
 		return
 	}
-	id := extractPlaylistID(in.PlaylistID)
+	resolveCtx, resolveCancel := context.WithTimeout(r.Context(), 20*time.Second)
+	id := resolvePlaylistID(resolveCtx, in.PlaylistID)
+	resolveCancel()
 	if id == "" {
-		writeJSONError(w, http.StatusBadRequest, errors.New("missing playlist id or link"))
+		writeJSONError(w, http.StatusBadRequest, errors.New("无法从歌单链接解析出歌单 ID"))
 		return
 	}
 	q := normalizeQuality(in.Quality)
@@ -258,9 +266,9 @@ func (s *guiServer) runPlaylistDownloadJob(ctx context.Context, job *guiJob, req
 		}
 	}()
 	s.setJobState(job, "running", nil, "")
-	id := extractPlaylistID(req.PlaylistID)
+	id := resolvePlaylistID(ctx, req.PlaylistID)
 	if id == "" {
-		s.setJobState(job, "error", nil, "missing playlist id")
+		s.setJobState(job, "error", nil, "could not resolve playlist id")
 		return
 	}
 	logger := &guiJobLogger{s: s, job: job}
@@ -353,6 +361,65 @@ func (s *guiServer) runPlaylistDownloadJob(ctx context.Context, job *guiJob, req
 		}
 	}
 
+	threads := loadSettingsForConfig(s.c.ConfigPath).Threads
+	if threads < minDownloadThreads || threads > maxDownloadThreads {
+		threads = defaultDownloadThreads
+	}
+	workers := threads
+	if workers > len(all) {
+		workers = len(all)
+	}
+	s.appendJobLog(job, fmt.Sprintf("Using %d download thread(s)", workers))
+
+	type trackOutcome struct {
+		track       kugou.PlaylistTrack
+		displayName string
+		res         *downloadResult
+		err         error
+	}
+	outcomes := make([]trackOutcome, len(all))
+	var nextIndex atomic.Int64
+	var wg sync.WaitGroup
+	for w := 0; w < workers; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				i := int(nextIndex.Add(1)) - 1
+				if i >= len(all) {
+					return
+				}
+				t := all[i]
+				displayName := t.Name
+				if displayName == "" && t.Singer != "" && t.SongName != "" {
+					displayName = t.Singer + " - " + t.SongName
+				}
+				if displayName == "" {
+					displayName = t.SongName
+				}
+				if displayName == "" {
+					displayName = t.Hash
+				}
+				outcomes[i].track = t
+				outcomes[i].displayName = displayName
+				if ctx.Err() != nil {
+					outcomes[i].err = ctx.Err()
+					continue
+				}
+				s.appendJobLog(job, fmt.Sprintf("[%d/%d] %s", i+1, len(all), displayName))
+				meta := songMeta{Hash: t.Hash, AlbumID: t.AlbumID, AlbumAudioID: t.AudioID, Name: displayName}
+				opts := downloadOptions{
+					Quality: req.Quality, OutDir: outDir, KggDB: s.a.opts.KggDB,
+					Lyric: req.Lyric, LyricFormat: "lrc", Msg: logger,
+				}
+				res, err := downloadOne(ctx, s.c, meta, opts, privMap[t.Hash])
+				outcomes[i].res = res
+				outcomes[i].err = err
+			}
+		}()
+	}
+	wg.Wait()
+
 	downloaded := 0
 	skipped := 0
 	failed := 0
@@ -363,32 +430,20 @@ func (s *guiServer) runPlaylistDownloadJob(ctx context.Context, job *guiJob, req
 	}
 	failures := make([]trackFailure, 0)
 	m3uEntries := make([]m3uEntry, 0)
-	for i, t := range all {
-		if ctx.Err() != nil {
-			s.appendJobLog(job, "Interrupted: "+ctx.Err().Error())
-			break
-		}
-		displayName := t.Name
-		if displayName == "" && t.Singer != "" && t.SongName != "" {
-			displayName = t.Singer + " - " + t.SongName
-		}
-		if displayName == "" {
-			displayName = t.SongName
-		}
-		if displayName == "" {
-			displayName = t.Hash
-		}
-		s.appendJobLog(job, fmt.Sprintf("[%d/%d] %s", i+1, len(all), displayName))
-		meta := songMeta{Hash: t.Hash, AlbumID: t.AlbumID, AlbumAudioID: t.AudioID, Name: displayName}
-		opts := downloadOptions{
-			Quality: req.Quality, OutDir: outDir, KggDB: s.a.opts.KggDB,
-			Lyric: req.Lyric, LyricFormat: "lrc", Msg: logger,
-		}
-		res, err := downloadOne(ctx, s.c, meta, opts, privMap[t.Hash])
-		if err != nil {
+	for i := range outcomes {
+		o := &outcomes[i]
+		displayName := o.displayName
+		t := o.track
+		if o.err != nil {
 			failed++
-			s.appendJobLog(job, " failed: "+err.Error())
-			failures = append(failures, trackFailure{Track: displayName, Hash: t.Hash, Error: err.Error()})
+			s.appendJobLog(job, fmt.Sprintf(" failed [%s]: %v", displayName, o.err))
+			failures = append(failures, trackFailure{Track: displayName, Hash: t.Hash, Error: o.err.Error()})
+			continue
+		}
+		res := o.res
+		if res == nil {
+			failed++
+			failures = append(failures, trackFailure{Track: displayName, Hash: t.Hash, Error: "empty download result"})
 			continue
 		}
 		if res.Skipped {
@@ -412,6 +467,7 @@ func (s *guiServer) runPlaylistDownloadJob(ctx context.Context, job *guiJob, req
 		"failed":     failed,
 		"failures":   failures,
 		"total":      len(all),
+		"threads":    workers,
 	}
 	playlistFileErr := ""
 	if req.GeneratePlaylistFile && len(m3uEntries) > 0 {

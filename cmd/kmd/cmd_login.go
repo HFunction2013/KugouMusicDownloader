@@ -259,23 +259,27 @@ func (a *app) cmdConfig(ctx context.Context, args []string) error {
 		return err
 	}
 	info := map[string]any{
-		"config_path": c.ConfigPath,
-		"platform":    c.Session.Platform,
-		"guid":        c.Session.GUID,
-		"mid":         c.Session.MID,
-		"dev":         c.Session.Dev,
-		"mac":         c.Session.Mac,
-		"webgl":       c.Session.Webgl,
-		"dfid":        c.Session.Dfid,
-		"logged_in":   c.Session.LoggedIn(),
-		"userid":      c.Session.UserID,
-		"vip_type":    c.Session.VipType,
+		"config_path":   c.ConfigPath,
+		"platform":      c.Session.Platform,
+		"guid":          c.Session.GUID,
+		"mid":           c.Session.MID,
+		"dev":           c.Session.Dev,
+		"mac":           c.Session.Mac,
+		"webgl":         c.Session.Webgl,
+		"dfid":          c.Session.Dfid,
+		"logged_in":     c.Session.LoggedIn(),
+		"userid":        c.Session.UserID,
+		"vip_type":      c.Session.VipType,
+		"portable":      portableModeActive(),
+		"settings_path": settingsPathForConfig(c.ConfigPath),
+		"threads":       loadSettingsForConfig(c.ConfigPath).Threads,
 	}
 	if *jsonOut {
 		printJSON(os.Stdout, info)
 		return nil
 	}
 	fmt.Printf("Config file: %s\n", c.ConfigPath)
+	fmt.Printf("Settings file: %s (threads=%d, portable=%v)\n", settingsPathForConfig(c.ConfigPath), loadSettingsForConfig(c.ConfigPath).Threads, portableModeActive())
 	fmt.Printf("Platform: %s\nGUID: %s\nMID: %s\nDEV: %s\nMAC: %s\nWEBGL: %s\nDFID: %s\n",
 		c.Session.Platform, c.Session.GUID, c.Session.MID, c.Session.Dev, c.Session.Mac, c.Session.Webgl, c.Session.Dfid)
 	return nil

@@ -229,6 +229,8 @@ func (s *guiServer) routes() http.Handler {
 	mux.HandleFunc("POST /api/login/phone/code", s.handleLoginPhoneCode)
 	mux.HandleFunc("POST /api/login/phone", s.handleLoginPhone)
 	mux.HandleFunc("POST /api/login/password", s.handleLoginPassword)
+	mux.HandleFunc("GET /api/settings", s.handleSettings)
+	mux.HandleFunc("POST /api/settings", s.handleSettings)
 	mux.HandleFunc("GET /api/search", s.handleSearch)
 	mux.HandleFunc("GET /api/playlists/search", s.handlePlaylistSearch)
 	mux.HandleFunc("GET /api/playlist", s.handlePlaylistDetail)

@@ -29,7 +29,14 @@ ported to Go with the same signing, encryption, and endpoint behavior.
   `lyrics.kugou.com`, KRC (XOR + zlib) decryption to readable text/LRC, and
   `--lyric` to save lyrics alongside downloaded songs/playlists
 - Download playlists (paginated track fetch, optional subdirectory, skip/free
-  filtering, resume by skipping existing files)
+  filtering, resume by skipping existing files, short share-link resolution such
+  as `https://t1.kugou.com/...`, optional `.m3u8` output, and configurable
+  parallel track downloads)
+- Portable mode (`kmd portable on|off|status`): moves the login config and
+  `settings.ini` next to the executable so copying the binary/folder to another
+  device preserves login state
+- `settings.ini` with configurable playlist download threads (1-64, default 4),
+  editable via `kmd settings threads <N>`, `kmd threads <N>`, or the GUI
 - Download MVs by hash or by song (`--song <album_audio_id>`) with resolution
   selection
 - KGM decryption via bundled Unlock Music `algo/kgm` decoder (KGM v3/v5, with
@@ -84,6 +91,7 @@ this environment is behind a Cloudflare challenge.
 # 4. Download
 ./kmd download <hash> --album-id <album_id> --album-audio-id <album_audio_id> --out ./music --lyric
 ./kmd download-playlist collection_3_1532356915_1145_0 --limit 5 --out ./music --lyric
+./kmd download-playlist https://t1.kugou.com/4OOGR93G8V2 --out ./music --lyric --m3u
 ./kmd download-mv --song <album_audio_id> --resolution 720p --out ./music
 
 # 5. Lyrics: search, download + decrypt, decrypt local KRC files
@@ -94,7 +102,14 @@ this environment is behind a Cloudflare challenge.
 # 6. Decrypt local KGM files
 ./kmd decrypt song.kgm --out ./decrypted --remove-source
 
-# 7. Or use the local web GUI
+# 7. Portable mode and download threads
+./kmd portable on                # move config + settings.ini next to the executable
+./kmd portable off               # move them back to the per-user config directory
+./kmd portable status
+./kmd settings show              # show config/settings paths, portable state, threads
+./kmd settings threads 8         # or: ./kmd threads 8 (default 4, range 1-64)
+
+# 8. Or use the local web GUI
 ./kmd                            # no arguments: print CLI help
 ./kmd gui --out ./downloads
 ```
@@ -124,7 +139,10 @@ this environment is behind a Cloudflare challenge.
 | `kmd login refresh` | Refresh the saved token (v5 token endpoint). |
 | `kmd logout` | Clear the local login session (keeps device identity). |
 | `kmd whoami [--json]` | Show session info and fetch account details (`UserDetail`). |
-| `kmd config` | Show config path and device identity. |
+| `kmd config` | Show config path, device identity, portable state, and settings. |
+| `kmd portable on\|off\|status` | Toggle portable mode. `on` moves the login config and `settings.ini` next to the executable; `off` moves them back. |
+| `kmd settings [show]` | Show config/settings paths, portable state, and download threads. |
+| `kmd settings threads <N>` / `kmd threads <N>` | Set playlist download threads (1-64, default 4) in `settings.ini`. |
 
 `login`, `whoami`, `logout` accept `--json` where listed in command output.
 After a successful login the session (token, userid, VIP token, t1, etc.) is
@@ -202,13 +220,17 @@ kmd download-playlist [flags] <playlist-id-or-url>
 
 Flags: `--quality`, `--out <dir>` / `-o`, `--page-size 100`, `--start 1`,
 `--end N`, `--limit N`, `--list` (list tracks only), `--flat` (do not create a
-playlist-named subdirectory), `--overwrite`, `--keep-kgm`, `--strict`, `--json`,
-`--m3u` (also write a player-compatible `.m3u8` playlist file beside the songs),
-`--lyric`, `--lyric-format`, `--lyric-raw`.
+playlist-named subdirectory), `--threads <N>` (parallel workers; 0 uses
+`settings.ini`, default 4, range 1-64), `--overwrite`, `--keep-kgm`, `--strict`,
+`--json`, `--m3u` (also write a player-compatible `.m3u8` playlist file beside
+the songs), `--lyric`, `--lyric-format`, `--lyric-raw`.
 
-The playlist ID may be a raw `collection_...` identifier or extracted from a
-Kugou playlist URL. Each track is processed through the same download pipeline;
-existing files are skipped unless `--overwrite`.
+The playlist ID may be a raw `collection_...` identifier, share text, or a
+Kugou playlist URL/short link such as `https://t1.kugou.com/4OOGR93G8V2` (short
+links are resolved by following redirects to the `collection_...` ID). Each
+track is processed through the same download pipeline; existing files are
+skipped unless `--overwrite`. Outcomes and M3U8 entries keep playlist order
+even when downloads run in parallel.
 
 ### Download MVs
 
@@ -292,15 +314,19 @@ What it does:
   runs song + lyrics + MV together. Each request runs as a background job with
   live logs and result paths shown in the page.
 - **Playlists**: the "歌单下载" panel searches playlists by keyword or loads a
-  playlist link / `collection_...` ID directly. The track list is fully
-  browsable with prev/next paging, each track has 试听 / 下载歌曲+歌词 / 下载 MV
-  buttons like song search results, and "试听歌单" plays the whole playlist in
-  order (click any track title or 试听 to jump to it; auto-advances to the next
-  track). "下载整个歌单（歌曲+歌词）" downloads every track (songs + decrypted
-  lyrics) into a playlist-named subdirectory with live progress and a
-  downloaded/skipped/failed summary. The "生成播放器可用的歌单文件（.m3u8）"
-  checkbox (enabled by default) writes an M3U8 playlist with relative file
-  names for local players.
+  playlist link (including short links like `https://t1.kugou.com/...`) /
+  `collection_...` ID directly. The track list is fully browsable with prev/next
+  paging, each track has 试听 / 下载歌曲+歌词 / 下载 MV buttons like song search
+  results, and "试听歌单" plays the whole playlist in order (click any track
+  title or 试听 to jump to it; auto-advances to the next track). "下载整个歌单
+  （歌曲+歌词）" downloads every track (songs + decrypted lyrics) into a
+  playlist-named subdirectory with live progress and a downloaded/skipped/failed
+  summary; parallel worker count comes from `settings.ini`. The "生成播放器
+  可用的歌单文件（.m3u8）" checkbox (enabled by default) writes an M3U8 playlist
+  with relative file names for local players.
+- **Settings**: a "下载设置" panel edits the playlist download thread count
+  (1-64, default 4) and saves it to `settings.ini`, showing the active
+  `settings.ini` path (portable-aware).
 
 Downloads use the same pipeline as the CLI (quality fallback, KGM decryption,
 lyric decryption, skip-existing). The GUI shares the CLI's config file, so you
@@ -328,6 +354,28 @@ Use `--config` or env `KMD_CONFIG` to override the default path. The file is
 created with `0600` permissions, and updated atomically. If the device
 fingerprint (`dfid`) is missing, it is registered automatically before song URL
 requests so anonymous free-song downloads and previews work.
+
+### Portable mode
+
+By default the config lives in the per-user config directory
+(`$XDG_CONFIG_HOME/kugou-music-downloader/config.json` or `~/.config/...`).
+`kmd portable on` moves that login config (and `settings.ini` if present) next
+to the executable (`<exe-dir>/config.json`), and `kmd portable off` moves them
+back. When a `config.json` exists next to the executable, `kmd` automatically
+uses it, so copying the binary plus its folder to another device keeps the
+login state. Existing destination files are backed up as `*.bak` before being
+replaced, and cross-filesystem moves fall back to copy + delete. The settings
+file always sits beside the active config:
+`<config-dir>/settings.ini`, with contents like:
+
+```ini
+[download]
+threads = 4
+```
+
+The thread count (1-64, default 4) controls parallel playlist/song batch
+downloads in both CLI and GUI. Change it with `kmd settings threads <N>` (or
+`kmd threads <N>`) or the GUI "下载设置" panel.
 
 ## Project layout
 
