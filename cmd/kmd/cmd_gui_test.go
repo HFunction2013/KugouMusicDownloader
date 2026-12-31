@@ -307,3 +307,62 @@ func TestGUIDownloadValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestGUITabbedPagesQualitySelectorAndSettingsDefault(t *testing.T) {
+	c, err := kugou.NewClient(filepath.Join(t.TempDir(), "config.json"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := saveQualityForConfig(c.ConfigPath, "flac"); err != nil {
+		t.Fatal(err)
+	}
+	srv := newGUITestServer(t, c.ConfigPath, t.TempDir(), c)
+	handler := srv.routes()
+
+	// The GUI serves embedded tabs rather than stacked page sections.
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	if rec.Code != 200 {
+		t.Fatalf("index code=%d", rec.Code)
+	}
+	html := rec.Body.String()
+	for _, want := range []string{
+		`class="page-tabs"`, `id="page-search"`, `id="page-playlist"`, `id="page-jobs"`, `id="page-settings"`,
+		`role="tabpanel"`, `id="qualitySelect"`, `data-page="search"`, `data-page="playlist"`, `data-page="jobs"`, `data-page="settings"`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Fatalf("GUI HTML missing %q", want)
+		}
+	}
+	if strings.Contains(html, "prompt(") {
+		t.Fatal("GUI HTML must not prompt for quality")
+	}
+
+	// Missing quality on a download request falls back to the saved setting.
+	if got, err := srv.resolveDownloadQuality(""); err != nil || got != "flac" {
+		t.Fatalf("default quality = %q, err=%v", got, err)
+	}
+	if got, err := srv.resolveDownloadQuality("320"); err != nil || got != "320" {
+		t.Fatalf("explicit quality = %q, err=%v", got, err)
+	}
+	if _, err := srv.resolveDownloadQuality("bad"); err == nil {
+		t.Fatal("expected invalid explicit quality error")
+	}
+
+	// Playlist jobs also inherit the saved setting when quality is omitted.
+	c.HTTP = &http.Client{Transport: cliRoundTrip(func(req *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 404, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`{}`)), Request: req}, nil
+	})}
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/playlist/download", strings.NewReader(`{"playlist_id":"collection_3_1_2_0"}`)))
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("playlist download code=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var job guiJob
+	if err := json.Unmarshal(rec.Body.Bytes(), &job); err != nil {
+		t.Fatal(err)
+	}
+	if job.Request.Quality != "flac" {
+		t.Fatalf("playlist job quality = %q, want flac", job.Request.Quality)
+	}
+}

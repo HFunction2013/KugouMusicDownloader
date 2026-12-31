@@ -100,7 +100,7 @@ func printPortableState(configPath string) {
 	st := loadSettingsForConfig(configPath)
 	fmt.Printf("Portable mode: %s\n", state)
 	fmt.Printf("Config file: %s\n", configPath)
-	fmt.Printf("Settings file: %s (threads=%d)\n", settingsPathForConfig(configPath), st.Threads)
+	fmt.Printf("Settings file: %s (threads=%d, quality=%s)\n", settingsPathForConfig(configPath), st.Threads, st.Quality)
 	if fileExists(configPath) {
 		if sess, err := kugou.LoadOrCreateSession(configPath); err == nil && sess.LoggedIn() {
 			fmt.Printf("Login session: present (userid=%d)\n", sess.UserID)
@@ -125,6 +125,7 @@ func (a *app) cmdSettings(ctx context.Context, args []string) error {
 		fmt.Printf("Settings file: %v\n", info["settings_path"])
 		fmt.Printf("Portable mode: %v\n", info["portable"])
 		fmt.Printf("Download threads: %v (range %d-%d, default %d)\n", info["threads"], minDownloadThreads, maxDownloadThreads, defaultDownloadThreads)
+		fmt.Printf("Download quality: %v (default %s; options: %s)\n", info["quality"], defaultDownloadQuality, strings.Join(qualityOptions(), ", "))
 		return nil
 	}
 	if strings.EqualFold(pos[0], "threads") {
@@ -146,18 +147,44 @@ func (a *app) cmdSettings(ctx context.Context, args []string) error {
 		fmt.Printf("Download threads set to %d\nSettings file: %s\n", n, settingsPathForConfig(a.opts.ConfigPath))
 		return nil
 	}
-	if strings.EqualFold(pos[0], "set") && len(pos) == 3 && strings.EqualFold(pos[1], "threads") {
-		n, err := strconv.Atoi(strings.TrimSpace(pos[2]))
-		if err != nil {
-			return fmt.Errorf("invalid threads %q", pos[2])
+	if strings.EqualFold(pos[0], "quality") {
+		if len(pos) == 1 {
+			st := loadSettingsForConfig(a.opts.ConfigPath)
+			fmt.Printf("Download quality: %s\nSettings file: %s\n", st.Quality, settingsPathForConfig(a.opts.ConfigPath))
+			return nil
 		}
-		if err := saveThreadsForConfig(a.opts.ConfigPath, n); err != nil {
+		if len(pos) > 2 {
+			return fmt.Errorf("usage: kmd settings quality <auto|128|320|flac|high|super|viper_clear|viper_tape|viper_atmos|multitrack>")
+		}
+		if err := saveQualityForConfig(a.opts.ConfigPath, pos[1]); err != nil {
 			return err
 		}
-		fmt.Printf("Download threads set to %d\nSettings file: %s\n", n, settingsPathForConfig(a.opts.ConfigPath))
+		st := loadSettingsForConfig(a.opts.ConfigPath)
+		fmt.Printf("Download quality set to %s\nSettings file: %s\n", st.Quality, settingsPathForConfig(a.opts.ConfigPath))
 		return nil
 	}
-	return fmt.Errorf("usage: kmd settings [show] | kmd settings threads <N>")
+	if strings.EqualFold(pos[0], "set") && len(pos) == 3 {
+		switch strings.ToLower(pos[1]) {
+		case "threads":
+			n, err := strconv.Atoi(strings.TrimSpace(pos[2]))
+			if err != nil {
+				return fmt.Errorf("invalid threads %q", pos[2])
+			}
+			if err := saveThreadsForConfig(a.opts.ConfigPath, n); err != nil {
+				return err
+			}
+			fmt.Printf("Download threads set to %d\nSettings file: %s\n", n, settingsPathForConfig(a.opts.ConfigPath))
+			return nil
+		case "quality":
+			if err := saveQualityForConfig(a.opts.ConfigPath, pos[2]); err != nil {
+				return err
+			}
+			st := loadSettingsForConfig(a.opts.ConfigPath)
+			fmt.Printf("Download quality set to %s\nSettings file: %s\n", st.Quality, settingsPathForConfig(a.opts.ConfigPath))
+			return nil
+		}
+	}
+	return fmt.Errorf("usage: kmd settings [show] | kmd settings threads <N> | kmd settings quality <value>")
 }
 
 func (a *app) cmdThreads(ctx context.Context, args []string) error {

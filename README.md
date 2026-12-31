@@ -35,18 +35,23 @@ ported to Go with the same signing, encryption, and endpoint behavior.
 - Portable mode (`kmd portable on|off|status`): moves the login config and
   `settings.ini` next to the executable so copying the binary/folder to another
   device preserves login state
-- `settings.ini` with configurable playlist download threads (1-64, default 4),
-  editable via `kmd settings threads <N>`, `kmd threads <N>`, or the GUI
+- `settings.ini` with configurable playlist download threads (1-64, default 4)
+  and a persistent default download quality (`auto` by default, or `128`,
+  `320`, `flac`, `high`, `super`, `viper_clear`, `viper_tape`, `viper_atmos`,
+  `multitrack`), editable via `kmd settings threads <N>`,
+  `kmd settings quality <value>`, or the GUI settings tab
 - Download MVs by hash or by song (`--song <album_audio_id>`) with resolution
   selection
 - KGM decryption via bundled Unlock Music `algo/kgm` decoder (KGM v3/v5, with
   optional KGG database for v5), automatic decryption of downloaded KGM files
-- Local web GUI (`kmd gui`): QR/phone/password login, song search with
-  candidate list, click-to-preview streaming, one-click jobs for song + lyrics,
-  MV, or all three at once, and a playlist panel with search/load, paged full
-  track preview, sequential playlist playback with click-to-jump, per-track
-  preview/download buttons, one-click full playlist download, and optional
-  player-compatible `.m3u8` playlist output, with live per-job logs
+- Local web GUI (`kmd gui`): tabbed pages (歌曲搜索 / 歌单下载 / 下载任务 /
+  设置) instead of vertically stacked sections; QR/phone/password login, song
+  search with candidate list, click-to-preview streaming, one-click jobs for
+  song + lyrics, MV, or all three at once, and a playlist panel with
+  search/load, paged full track preview, sequential playlist playback with
+  click-to-jump, per-track preview/download buttons, one-click full playlist
+  download, and optional player-compatible `.m3u8` playlist output, with live
+  per-job logs
 - JSON output mode for scripting where supported
 
 ## Build
@@ -102,12 +107,13 @@ this environment is behind a Cloudflare challenge.
 # 6. Decrypt local KGM files
 ./kmd decrypt song.kgm --out ./decrypted --remove-source
 
-# 7. Portable mode and download threads
+# 7. Portable mode, download threads and default quality
 ./kmd portable on                # move config + settings.ini next to the executable
 ./kmd portable off               # move them back to the per-user config directory
 ./kmd portable status
-./kmd settings show              # show config/settings paths, portable state, threads
+./kmd settings show              # show config/settings paths, portable state, threads, quality
 ./kmd settings threads 8         # or: ./kmd threads 8 (default 4, range 1-64)
+./kmd settings quality flac      # default quality for download / download-playlist / GUI
 
 # 8. Or use the local web GUI
 ./kmd                            # no arguments: print CLI help
@@ -141,8 +147,9 @@ this environment is behind a Cloudflare challenge.
 | `kmd whoami [--json]` | Show session info and fetch account details (`UserDetail`). |
 | `kmd config` | Show config path, device identity, portable state, and settings. |
 | `kmd portable on\|off\|status` | Toggle portable mode. `on` moves the login config and `settings.ini` next to the executable; `off` moves them back. |
-| `kmd settings [show]` | Show config/settings paths, portable state, and download threads. |
+| `kmd settings [show]` | Show config/settings paths, portable state, download threads, and default quality. |
 | `kmd settings threads <N>` / `kmd threads <N>` | Set playlist download threads (1-64, default 4) in `settings.ini`. |
+| `kmd settings quality <value>` | Set the default download quality (`auto`, `128`, `320`, `flac`, `high`, `super`, `viper_clear`, `viper_tape`, `viper_atmos`, `multitrack`) in `settings.ini`. |
 
 `login`, `whoami`, `logout` accept `--json` where listed in command output.
 After a successful login the session (token, userid, VIP token, t1, etc.) is
@@ -191,7 +198,7 @@ Flags:
   for privilege/cover metadata; song URL can also work with hash alone when
   not restricted.
 - `--quality auto|128|320|flac|high|super|viper_clear|viper_tape|viper_atmos|multitrack`
-  (default `auto`). `auto` prefers free/highest obtainable quality; when logged
+  (default: the `quality` value in `settings.ini`, initially `auto`). `auto` prefers free/highest obtainable quality; when logged
   in with Concept VIP it also allows `concept`-only quality, but never
   auto-selects `suvip`-only quality. Explicit qualities fall back to lower
   qualities unless `--strict` is set.
@@ -218,7 +225,8 @@ download with optional backup URL → auto decrypt if file is KGM. Trial clips
 kmd download-playlist [flags] <playlist-id-or-url>
 ```
 
-Flags: `--quality`, `--out <dir>` / `-o`, `--page-size 100`, `--start 1`,
+Flags: `--quality` (default: `settings.ini` quality, initially `auto`),
+`--out <dir>` / `-o`, `--page-size 100`, `--start 1`,
 `--end N`, `--limit N`, `--list` (list tracks only), `--flat` (do not create a
 playlist-named subdirectory), `--threads <N>` (parallel workers; 0 uses
 `settings.ini`, default 4, range 1-64), `--overwrite`, `--keep-kgm`, `--strict`,
@@ -307,6 +315,10 @@ opens automatically unless `--no-open` is given. Flags:
 
 What it does:
 
+- **Tabbed pages**: the main workspace uses embedded tabs (歌曲搜索 / 歌单下载 /
+  下载任务 / 设置) so only the active page is visible instead of stacking every
+  panel vertically. Creating a download job switches to the 下载任务 tab, and
+  the tab badge shows the number of active jobs.
 - **Login**: QR code login (QR rendered from `rsc.io/qr`, polled
   automatically), SMS verification code, or username/password. The page shows
   the logged-in nickname and VIP type, and can log out.
@@ -329,9 +341,13 @@ What it does:
   summary; parallel worker count comes from `settings.ini`. The "生成播放器
   可用的歌单文件（.m3u8）" checkbox (enabled by default) writes an M3U8 playlist
   with relative file names for local players.
-- **Settings**: a "下载设置" panel edits the playlist download thread count
-  (1-64, default 4) and saves it to `settings.ini`, showing the active
-  `settings.ini` path (portable-aware).
+- **Settings**: the "设置" tab edits the default download quality (`auto`,
+  `128`, `320`, `flac`, `high`, `super`, `viper_clear`, `viper_tape`,
+  `viper_atmos`, `multitrack`) and playlist download thread count (1-64,
+  default 4), saving both to `settings.ini` and showing the active
+  `settings.ini` path (portable-aware). Song and playlist downloads use the
+  saved quality automatically without prompting per download; high tiers
+  require the corresponding Kugou VIP entitlement.
 
 Downloads use the same pipeline as the CLI (quality fallback, KGM decryption,
 lyric decryption, skip-existing). The GUI shares the CLI's config file, so you
@@ -376,11 +392,15 @@ file always sits beside the active config:
 ```ini
 [download]
 threads = 4
+quality = auto
 ```
 
 The thread count (1-64, default 4) controls parallel playlist/song batch
 downloads in both CLI and GUI. Change it with `kmd settings threads <N>` (or
-`kmd threads <N>`) or the GUI "下载设置" panel.
+`kmd threads <N>`) or the GUI "设置" tab. The `quality` value is the default
+download quality for `download`, `download-playlist`, and GUI download jobs
+when no explicit `--quality` flag is passed; change it with
+`kmd settings quality <value>` or the GUI "设置" tab.
 
 ## Project layout
 

@@ -15,7 +15,7 @@ import (
 	"github.com/HFunction2013/KugouMusicDownloader/internal/kugou"
 )
 
-const version = "0.1.7"
+const version = "0.1.8"
 
 type globalOptions struct {
 	ConfigPath     string
@@ -234,8 +234,9 @@ Commands:
   Note: download/download-playlist support --lyric to save lyrics with songs
   config                          Show config path and device identity
   portable [on|off|status]        Toggle portable mode (config + settings.ini next to executable)
-  settings [show]                 Show settings.ini path, portable state and download threads
+  settings [show]                 Show settings.ini path, portable state, download threads and quality
   settings threads <N>            Set playlist download threads (1-64, default 4) in settings.ini
+  settings quality <value>        Set default download quality (auto, 128, 320, flac, high, super, viper_clear, viper_tape, viper_atmos, multitrack)
   threads [N]                     Alias for "settings threads"
 
 Run "kmd <command> -h" for command-specific options.

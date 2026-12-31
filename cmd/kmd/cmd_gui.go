@@ -632,6 +632,18 @@ func (s *guiServer) handleStream(w http.ResponseWriter, r *http.Request) {
 	_, _ = io.Copy(w, resp.Body)
 }
 
+func (s *guiServer) resolveDownloadQuality(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return loadSettingsForConfig(s.c.ConfigPath).Quality, nil
+	}
+	q := normalizeQuality(raw)
+	if !isValidQuality(q) {
+		return "", fmt.Errorf("invalid quality %q", raw)
+	}
+	return q, nil
+}
+
 func (s *guiServer) handleDownload(w http.ResponseWriter, r *http.Request) {
 	var req guiDownloadRequest
 	if err := decodeJSONBody(r, &req); err != nil {
@@ -653,14 +665,12 @@ func (s *guiServer) handleDownload(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusBadRequest, errors.New("missing song hash"))
 		return
 	}
-	req.Quality = normalizeQuality(req.Quality)
-	if !isValidQuality(req.Quality) {
-		writeJSONError(w, http.StatusBadRequest, fmt.Errorf("invalid quality %q", req.Quality))
+	q, err := s.resolveDownloadQuality(req.Quality)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, err)
 		return
 	}
-	if req.Quality == "" {
-		req.Quality = "auto"
-	}
+	req.Quality = q
 	s.mu.Lock()
 	s.jobSeq++
 	id := fmt.Sprintf("job-%d-%s", s.jobSeq, randomRequestID())

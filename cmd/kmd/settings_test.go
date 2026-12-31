@@ -51,6 +51,9 @@ func TestPortableToggleMovesLoginAndSettings(t *testing.T) {
 	if err := saveThreadsForConfig(nonPortableCfg, 7); err != nil {
 		t.Fatal(err)
 	}
+	if err := saveQualityForConfig(nonPortableCfg, "flac"); err != nil {
+		t.Fatal(err)
+	}
 
 	movedCfg, movedSettings, err := enablePortableMode(nonPortableCfg, portableCfg)
 	if err != nil {
@@ -69,8 +72,8 @@ func TestPortableToggleMovesLoginAndSettings(t *testing.T) {
 	if loaded.Token != "TOKEN123" || loaded.UserID != 42 {
 		t.Fatalf("login session not preserved: %+v", loaded)
 	}
-	if got := loadSettingsForConfig(portableCfg).Threads; got != 7 {
-		t.Fatalf("settings not moved: threads=%d", got)
+	if got := loadSettingsForConfig(portableCfg); got.Threads != 7 || got.Quality != "flac" {
+		t.Fatalf("settings not moved: %+v", got)
 	}
 	if _, err := os.Stat(settingsPathForConfig(portableCfg)); err != nil {
 		t.Fatalf("portable settings.ini missing: %v", err)
@@ -93,8 +96,8 @@ func TestPortableToggleMovesLoginAndSettings(t *testing.T) {
 	if loaded.Token != "TOKEN123" || loaded.UserID != 42 {
 		t.Fatalf("login session lost on disable: %+v", loaded)
 	}
-	if got := loadSettingsForConfig(nonPortableCfg).Threads; got != 7 {
-		t.Fatalf("settings lost on disable: threads=%d", got)
+	if got := loadSettingsForConfig(nonPortableCfg); got.Threads != 7 || got.Quality != "flac" {
+		t.Fatalf("settings lost on disable: %+v", got)
 	}
 }
 
@@ -115,8 +118,12 @@ func TestSettingsFileAndGUIAPI(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &info); err != nil {
 		t.Fatal(err)
 	}
-	if info["threads"] != float64(4) || info["settings_path"] != filepath.Join(filepath.Dir(c.ConfigPath), "settings.ini") {
+	if info["threads"] != float64(4) || info["quality"] != "auto" || info["settings_path"] != filepath.Join(filepath.Dir(c.ConfigPath), "settings.ini") {
 		t.Fatalf("unexpected default settings: %v", info)
+	}
+	options, _ := info["quality_options"].([]any)
+	if len(options) != 10 || options[0] != "auto" {
+		t.Fatalf("unexpected quality options: %v", info["quality_options"])
 	}
 
 	rec = httptest.NewRecorder()
@@ -128,15 +135,77 @@ func TestSettingsFileAndGUIAPI(t *testing.T) {
 		t.Fatalf("threads after POST = %d", got)
 	}
 	raw, err := os.ReadFile(settingsPathForConfig(c.ConfigPath))
-	if err != nil || !strings.Contains(string(raw), "threads = 6") {
+	if err != nil || !strings.Contains(string(raw), "threads = 6") || !strings.Contains(string(raw), "quality = auto") {
 		t.Fatalf("settings.ini content: %q err=%v", string(raw), err)
 	}
-	for _, body := range []string{`{}`, `{"threads":0}`, `{"threads":65}`, `{"threads":"x"}`} {
+
+	// Updating quality alone must preserve threads.
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/settings", strings.NewReader(`{"quality":"flac"}`)))
+	if rec.Code != 200 {
+		t.Fatalf("POST quality code=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if got := loadSettingsForConfig(c.ConfigPath); got.Threads != 6 || got.Quality != "flac" {
+		t.Fatalf("settings after quality POST: %+v", got)
+	}
+
+	// Updating both fields together works and persists to settings.ini.
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/settings", strings.NewReader(`{"threads":8,"quality":"320"}`)))
+	if rec.Code != 200 {
+		t.Fatalf("POST both settings code=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if got := loadSettingsForConfig(c.ConfigPath); got.Threads != 8 || got.Quality != "320" {
+		t.Fatalf("settings after combined POST: %+v", got)
+	}
+	raw, err = os.ReadFile(settingsPathForConfig(c.ConfigPath))
+	if err != nil || !strings.Contains(string(raw), "quality = 320") || !strings.Contains(string(raw), "threads = 8") {
+		t.Fatalf("settings.ini content after combined POST: %q err=%v", string(raw), err)
+	}
+	for _, body := range []string{`{}`, `{"threads":0}`, `{"threads":65}`, `{"threads":"x"}`, `{"quality":"bad"}`, `{"quality":""}`, `{"quality":123}`} {
 		rec = httptest.NewRecorder()
 		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/settings", strings.NewReader(body)))
 		if rec.Code != http.StatusBadRequest {
 			t.Fatalf("body %s expected 400 got %d", body, rec.Code)
 		}
+	}
+	if got := loadSettingsForConfig(c.ConfigPath); got.Threads != 8 || got.Quality != "320" {
+		t.Fatalf("settings changed after invalid POST: %+v", got)
+	}
+}
+
+func TestCLISettingsQuality(t *testing.T) {
+	cfg := filepath.Join(t.TempDir(), "config.json")
+	old := os.Stdout
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stdout = w
+	code := run(context.Background(), []string{"--config", cfg, "settings", "quality", "flac"})
+	_ = w.Close()
+	os.Stdout = old
+	out, _ := io.ReadAll(r)
+	_ = r.Close()
+	if code != 0 || !strings.Contains(string(out), "set to flac") {
+		t.Fatalf("settings quality code=%d out=%q", code, string(out))
+	}
+	if got := loadSettingsForConfig(cfg); got.Quality != "flac" || got.Threads != defaultDownloadThreads {
+		t.Fatalf("settings after quality set: %+v", got)
+	}
+	// Updating threads must keep the configured quality.
+	if err := saveThreadsForConfig(cfg, 9); err != nil {
+		t.Fatal(err)
+	}
+	if got := loadSettingsForConfig(cfg); got.Quality != "flac" || got.Threads != 9 {
+		t.Fatalf("settings after thread update: %+v", got)
+	}
+	// Invalid quality should fail without changing settings.
+	if code := run(context.Background(), []string{"--config", cfg, "settings", "quality", "bad"}); code == 0 {
+		t.Fatal("expected non-zero exit for invalid quality")
+	}
+	if got := loadSettingsForConfig(cfg); got.Quality != "flac" {
+		t.Fatalf("quality changed after invalid input: %+v", got)
 	}
 }
 

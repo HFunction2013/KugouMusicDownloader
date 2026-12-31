@@ -273,13 +273,15 @@ func (a *app) cmdConfig(ctx context.Context, args []string) error {
 		"portable":      portableModeActive(),
 		"settings_path": settingsPathForConfig(c.ConfigPath),
 		"threads":       loadSettingsForConfig(c.ConfigPath).Threads,
+		"quality":       loadSettingsForConfig(c.ConfigPath).Quality,
 	}
 	if *jsonOut {
 		printJSON(os.Stdout, info)
 		return nil
 	}
 	fmt.Printf("Config file: %s\n", c.ConfigPath)
-	fmt.Printf("Settings file: %s (threads=%d, portable=%v)\n", settingsPathForConfig(c.ConfigPath), loadSettingsForConfig(c.ConfigPath).Threads, portableModeActive())
+	st := loadSettingsForConfig(c.ConfigPath)
+	fmt.Printf("Settings file: %s (threads=%d, quality=%s, portable=%v)\n", settingsPathForConfig(c.ConfigPath), st.Threads, st.Quality, portableModeActive())
 	fmt.Printf("Platform: %s\nGUID: %s\nMID: %s\nDEV: %s\nMAC: %s\nWEBGL: %s\nDFID: %s\n",
 		c.Session.Platform, c.Session.GUID, c.Session.MID, c.Session.Dev, c.Session.Mac, c.Session.Webgl, c.Session.Dfid)
 	return nil

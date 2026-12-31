@@ -28,7 +28,7 @@ func (l *lockedWriter) Write(p []byte) (int, error) {
 
 func (a *app) cmdDownload(ctx context.Context, args []string) error {
 	fs := newFlagSet("download")
-	quality := fs.String("quality", "auto", "quality: auto, 128, 320, flac, high, super, viper_clear, viper_tape, viper_atmos, multitrack")
+	quality := fs.String("quality", "", "quality: auto, 128, 320, flac, high, super, viper_clear, viper_tape, viper_atmos, multitrack (default: settings.ini quality, initially auto)")
 	albumID := fs.String("album-id", "", "album id")
 	albumAudioID := fs.String("album-audio-id", "", "album_audio_id (MixSongID)")
 	audioID := fs.String("audio-id", "", "alias of --album-audio-id")
@@ -51,7 +51,11 @@ func (a *app) cmdDownload(ctx context.Context, args []string) error {
 	if len(pos) < 1 {
 		return fmt.Errorf("usage: kmd download [flags] <hash>")
 	}
-	q := normalizeQuality(*quality)
+	qualityValue := strings.TrimSpace(*quality)
+	if qualityValue == "" {
+		qualityValue = loadSettingsForConfig(a.opts.ConfigPath).Quality
+	}
+	q := normalizeQuality(qualityValue)
 	if !isValidQuality(q) {
 		return fmt.Errorf("invalid --quality %q", *quality)
 	}
@@ -150,7 +154,7 @@ func extractPlaylistID(input string) string {
 
 func (a *app) cmdDownloadPlaylist(ctx context.Context, args []string) error {
 	fs := newFlagSet("download-playlist")
-	quality := fs.String("quality", "auto", "quality: auto, 128, 320, flac, high, super, ...")
+	quality := fs.String("quality", "", "quality: auto, 128, 320, flac, high, super, viper_clear, viper_tape, viper_atmos, multitrack (default: settings.ini quality, initially auto)")
 	outRoot := fs.String("out", ".", "output root directory")
 	fs.StringVar(outRoot, "o", ".", "alias of --out")
 	pageSize := fs.Int("page-size", 100, "tracks fetched per request")
@@ -182,7 +186,11 @@ func (a *app) cmdDownloadPlaylist(ctx context.Context, args []string) error {
 	if *threadsFlag < 0 || (*threadsFlag > 0 && *threadsFlag < minDownloadThreads) || *threadsFlag > maxDownloadThreads {
 		return fmt.Errorf("invalid --threads %d (expected %d-%d)", *threadsFlag, minDownloadThreads, maxDownloadThreads)
 	}
-	q := normalizeQuality(*quality)
+	qualityValue := strings.TrimSpace(*quality)
+	if qualityValue == "" {
+		qualityValue = loadSettingsForConfig(a.opts.ConfigPath).Quality
+	}
+	q := normalizeQuality(qualityValue)
 	if !isValidQuality(q) {
 		return fmt.Errorf("invalid --quality %q", *quality)
 	}

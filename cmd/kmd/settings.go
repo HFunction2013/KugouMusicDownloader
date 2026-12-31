@@ -16,16 +16,18 @@ const (
 	minDownloadThreads     = 1
 	maxDownloadThreads     = 64
 	defaultDownloadThreads = 4
+	defaultDownloadQuality = "auto"
 )
 
 const settingsFileName = "settings.ini"
 
 type appSettings struct {
 	Threads int
+	Quality string
 }
 
 func defaultSettings() appSettings {
-	return appSettings{Threads: defaultDownloadThreads}
+	return appSettings{Threads: defaultDownloadThreads, Quality: defaultDownloadQuality}
 }
 
 func validateThreads(n int) error {
@@ -33,6 +35,21 @@ func validateThreads(n int) error {
 		return fmt.Errorf("threads must be between %d and %d", minDownloadThreads, maxDownloadThreads)
 	}
 	return nil
+}
+
+func validateQualitySetting(q string) (string, error) {
+	if strings.TrimSpace(q) == "" {
+		return "", fmt.Errorf("quality must not be empty")
+	}
+	v := normalizeQuality(q)
+	if !isValidQuality(v) {
+		return "", fmt.Errorf("invalid quality %q (expected auto, %s)", q, strings.Join(qualityOrderAsc, ", "))
+	}
+	return v, nil
+}
+
+func qualityOptions() []string {
+	return append([]string{defaultDownloadQuality}, qualityOrderAsc...)
 }
 
 func executableDir() string {
@@ -101,15 +118,24 @@ func readSettingsFile(path string) (appSettings, error) {
 		}
 		key = strings.ToLower(strings.TrimSpace(key))
 		val = strings.TrimSpace(val)
-		if (section == "" || section == "download") && key == "threads" {
-			n, err := strconv.Atoi(val)
-			if err != nil {
-				return st, fmt.Errorf("invalid threads value %q in %s", val, path)
+		if section == "" || section == "download" {
+			switch key {
+			case "threads":
+				n, err := strconv.Atoi(val)
+				if err != nil {
+					return st, fmt.Errorf("invalid threads value %q in %s", val, path)
+				}
+				if err := validateThreads(n); err != nil {
+					return st, fmt.Errorf("%s in %s", err, path)
+				}
+				st.Threads = n
+			case "quality":
+				q, err := validateQualitySetting(val)
+				if err != nil {
+					return st, fmt.Errorf("%s in %s", err, path)
+				}
+				st.Quality = q
 			}
-			if err := validateThreads(n); err != nil {
-				return st, fmt.Errorf("%s in %s", err, path)
-			}
-			st.Threads = n
 		}
 	}
 	return st, nil
@@ -119,10 +145,14 @@ func writeSettingsFile(path string, st appSettings) error {
 	if err := validateThreads(st.Threads); err != nil {
 		return err
 	}
+	q, err := validateQualitySetting(st.Quality)
+	if err != nil {
+		return err
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	text := fmt.Sprintf("[download]\nthreads = %d\n", st.Threads)
+	text := fmt.Sprintf("[download]\nthreads = %d\nquality = %s\n", st.Threads, q)
 	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, []byte(text), 0o644); err != nil {
 		return err
@@ -135,17 +165,44 @@ func loadSettingsForConfig(configPath string) appSettings {
 	if err != nil {
 		return defaultSettings()
 	}
-	if st.Threads < minDownloadThreads || st.Threads > maxDownloadThreads {
+	if err := validateThreads(st.Threads); err != nil {
 		return defaultSettings()
+	}
+	q, err := validateQualitySetting(st.Quality)
+	if err != nil {
+		st.Quality = defaultDownloadQuality
+	} else {
+		st.Quality = q
 	}
 	return st
 }
 
-func saveThreadsForConfig(configPath string, threads int) error {
-	if err := validateThreads(threads); err != nil {
+func saveSettingsForConfig(configPath string, st appSettings) error {
+	if err := validateThreads(st.Threads); err != nil {
 		return err
 	}
-	return writeSettingsFile(settingsPathForConfig(configPath), appSettings{Threads: threads})
+	q, err := validateQualitySetting(st.Quality)
+	if err != nil {
+		return err
+	}
+	st.Quality = q
+	return writeSettingsFile(settingsPathForConfig(configPath), st)
+}
+
+func saveThreadsForConfig(configPath string, threads int) error {
+	st := loadSettingsForConfig(configPath)
+	st.Threads = threads
+	return saveSettingsForConfig(configPath, st)
+}
+
+func saveQualityForConfig(configPath, quality string) error {
+	q, err := validateQualitySetting(quality)
+	if err != nil {
+		return err
+	}
+	st := loadSettingsForConfig(configPath)
+	st.Quality = q
+	return saveSettingsForConfig(configPath, st)
 }
 
 func fileExists(path string) bool {
@@ -271,17 +328,21 @@ func disablePortableMode(nonPortableConfig, portableConfig string) (bool, bool, 
 func settingsInfoForConfig(configPath string) map[string]any {
 	st := loadSettingsForConfig(configPath)
 	return map[string]any{
-		"threads":       st.Threads,
-		"min_threads":   minDownloadThreads,
-		"max_threads":   maxDownloadThreads,
-		"settings_path": settingsPathForConfig(configPath),
-		"config_path":   configPath,
-		"portable":      portableModeActive(),
+		"threads":         st.Threads,
+		"min_threads":     minDownloadThreads,
+		"max_threads":     maxDownloadThreads,
+		"quality":         st.Quality,
+		"default_quality": defaultDownloadQuality,
+		"quality_options": qualityOptions(),
+		"settings_path":   settingsPathForConfig(configPath),
+		"config_path":     configPath,
+		"portable":        portableModeActive(),
 	}
 }
 
 type guiSettingsRequest struct {
-	Threads *int `json:"threads"`
+	Threads *int    `json:"threads"`
+	Quality *string `json:"quality"`
 }
 
 func (s *guiServer) handleSettings(w http.ResponseWriter, r *http.Request) {
@@ -294,11 +355,27 @@ func (s *guiServer) handleSettings(w http.ResponseWriter, r *http.Request) {
 			writeJSONError(w, http.StatusBadRequest, err)
 			return
 		}
-		if in.Threads == nil {
-			writeJSONError(w, http.StatusBadRequest, errors.New("missing threads"))
+		if in.Threads == nil && in.Quality == nil {
+			writeJSONError(w, http.StatusBadRequest, errors.New("missing settings fields"))
 			return
 		}
-		if err := saveThreadsForConfig(s.c.ConfigPath, *in.Threads); err != nil {
+		st := loadSettingsForConfig(s.c.ConfigPath)
+		if in.Threads != nil {
+			if err := validateThreads(*in.Threads); err != nil {
+				writeJSONError(w, http.StatusBadRequest, err)
+				return
+			}
+			st.Threads = *in.Threads
+		}
+		if in.Quality != nil {
+			q, err := validateQualitySetting(*in.Quality)
+			if err != nil {
+				writeJSONError(w, http.StatusBadRequest, err)
+				return
+			}
+			st.Quality = q
+		}
+		if err := saveSettingsForConfig(s.c.ConfigPath, st); err != nil {
 			writeJSONError(w, http.StatusBadRequest, err)
 			return
 		}

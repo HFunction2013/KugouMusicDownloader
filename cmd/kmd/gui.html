@@ -106,6 +106,70 @@
     font-weight: 600;
   }
   .tab.active { background: #efeaff; border-color: #d7ceff; color: #5f4bd8; }
+  .page-tabs {
+    display: flex;
+    gap: 6px;
+    margin: 0 0 18px;
+    padding: 6px;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    box-shadow: var(--shadow);
+    overflow-x: auto;
+  }
+  .page-tab {
+    flex: 1;
+    min-width: max-content;
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    border-radius: 10px;
+    padding: 10px 14px;
+    cursor: pointer;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+  }
+  .page-tab:hover { color: var(--text); background: #f7f7fc; }
+  .page-tab.active { background: #efeaff; color: #5f4bd8; box-shadow: inset 0 0 0 1px #d7ceff; }
+  .page-tab-badge {
+    min-width: 20px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: var(--brand);
+    color: #fff;
+    font-size: 11px;
+    line-height: 18px;
+    text-align: center;
+  }
+  .page-panel { min-height: 120px; }
+  .settings-grid { display: flex; flex-direction: column; gap: 16px; }
+  .setting-row {
+    display: flex;
+    gap: 16px;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+  }
+  .setting-row > div { flex: 1; min-width: 260px; }
+  .setting-label { font-size: 14px; font-weight: 700; }
+  .setting-row select,
+  .setting-row input[type="number"] {
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 10px 12px;
+    font-size: 14px;
+    background: #fafbff;
+    min-width: 250px;
+    outline: none;
+  }
+  .setting-row select:focus,
+  .setting-row input[type="number"]:focus { border-color: var(--brand); box-shadow: 0 0 0 3px rgba(108, 92, 231, 0.12); }
+  .settings-actions { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 16px; }
   .login-pane { display: flex; flex-direction: column; gap: 10px; }
   .qr-wrap { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; }
   .qr-box {
@@ -304,63 +368,104 @@
     </div>
   </section>
 
-  <section class="card">
-    <form id="searchForm" class="search-row">
-      <input id="searchInput" type="search" placeholder="输入歌曲名、歌手或关键词，例如：海阔天空" autocomplete="off">
-      <button id="searchBtn" class="btn primary" type="submit">搜索</button>
-    </form>
-    <div id="vipHint" class="hint">登录后可用概念版免费 VIP 权限下载更多歌曲；点击“试听”可在线播放 128k 片段。</div>
-  </section>
+  <nav class="page-tabs" role="tablist" aria-label="功能页面">
+    <button class="page-tab active" type="button" role="tab" id="pageTab-search" aria-selected="true" aria-controls="page-search" data-page="search">歌曲搜索</button>
+    <button class="page-tab" type="button" role="tab" id="pageTab-playlist" aria-selected="false" aria-controls="page-playlist" data-page="playlist">歌单下载</button>
+    <button class="page-tab" type="button" role="tab" id="pageTab-jobs" aria-selected="false" aria-controls="page-jobs" data-page="jobs">下载任务<span id="jobsTabBadge" class="page-tab-badge hidden">0</span></button>
+    <button class="page-tab" type="button" role="tab" id="pageTab-settings" aria-selected="false" aria-controls="page-settings" data-page="settings">设置</button>
+  </nav>
 
-  <section class="card">
-    <div class="section-head" style="margin-top:0">
-      <h2>歌单下载</h2>
-    </div>
-    <form id="playlistForm" class="search-row">
-      <input id="playlistInput" type="search" placeholder="粘贴歌单链接 / collection_... ID，或输入关键词搜索歌单" autocomplete="off">
-      <button id="playlistBtn" class="btn primary" type="submit">加载 / 搜索歌单</button>
-    </form>
-    <div class="hint">输入歌单链接或 collection_... ID 直接加载曲目；输入关键词搜索歌单。一键下载会把全部歌曲和歌词保存到以歌单命名的子目录。</div>
-    <label class="check-line"><input id="playlistM3U" type="checkbox" checked> 下载时同时生成播放器可用的歌单文件（.m3u8）</label>
-  </section>
+  <div id="page-search" class="page-panel" role="tabpanel" aria-labelledby="pageTab-search">
+    <section class="card">
+      <form id="searchForm" class="search-row">
+        <input id="searchInput" type="search" placeholder="输入歌曲名、歌手或关键词，例如：海阔天空" autocomplete="off">
+        <button id="searchBtn" class="btn primary" type="submit">搜索</button>
+      </form>
+      <div id="vipHint" class="hint">登录后可用概念版免费 VIP 权限下载更多歌曲；点击“试听”可在线播放 128k 片段。</div>
+    </section>
 
-  <section class="card">
-    <div class="section-head" style="margin-top:0">
-      <h2>下载设置</h2>
-      <span id="settingsPath" class="muted"></span>
-    </div>
-    <div class="field-row">
-      <label for="threadsInput" class="muted">歌单并发下载线程数（1-64）</label>
-      <input id="threadsInput" type="number" min="1" max="64" step="1" value="4" style="min-width:0;width:100px">
-      <button id="saveSettingsBtn" class="btn primary small" type="button">保存</button>
-      <span id="settingsMsg" class="muted"></span>
-    </div>
-    <div class="hint">设置保存在 settings.ini；便携模式下位于程序同目录。默认 4 线程，用于歌曲/歌单批量下载。</div>
-  </section>
+    <section id="resultsSection" class="card hidden">
+      <div class="section-head" style="margin-top:0">
+        <h2 id="resultsTitle">搜索结果</h2>
+        <span id="resultsMeta" class="muted"></span>
+      </div>
+      <div id="results"></div>
+    </section>
+  </div>
 
-  <section id="resultsSection" class="hidden">
-    <div class="section-head">
-      <h2 id="resultsTitle">搜索结果</h2>
-      <span id="resultsMeta" class="muted"></span>
-    </div>
-    <div id="results"></div>
-  </section>
+  <div id="page-playlist" class="page-panel hidden" role="tabpanel" aria-labelledby="pageTab-playlist">
+    <section class="card">
+      <div class="section-head" style="margin-top:0">
+        <h2>歌单下载</h2>
+      </div>
+      <form id="playlistForm" class="search-row">
+        <input id="playlistInput" type="search" placeholder="粘贴歌单链接 / collection_... ID，或输入关键词搜索歌单" autocomplete="off">
+        <button id="playlistBtn" class="btn primary" type="submit">加载 / 搜索歌单</button>
+      </form>
+      <div class="hint">输入歌单链接或 collection_... ID 直接加载曲目；输入关键词搜索歌单。一键下载会把全部歌曲和歌词保存到以歌单命名的子目录。</div>
+      <label class="check-line"><input id="playlistM3U" type="checkbox" checked> 下载时同时生成播放器可用的歌单文件（.m3u8）</label>
+    </section>
 
-  <section id="playlistSection" class="hidden">
-    <div class="section-head">
-      <h2 id="playlistTitle">歌单</h2>
-      <span id="playlistMeta" class="muted"></span>
-    </div>
-    <div id="playlistBox"></div>
-  </section>
+    <section id="playlistSection" class="card hidden">
+      <div class="section-head" style="margin-top:0">
+        <h2 id="playlistTitle">歌单</h2>
+        <span id="playlistMeta" class="muted"></span>
+      </div>
+      <div id="playlistBox"></div>
+    </section>
+  </div>
 
-  <section id="jobsSection" class="hidden">
-    <div class="section-head">
-      <h2>下载任务</h2>
-      <span class="muted">文件保存到上方显示的下载目录</span>
-    </div>
-    <div id="jobs"></div>
-  </section>
+  <div id="page-jobs" class="page-panel hidden" role="tabpanel" aria-labelledby="pageTab-jobs">
+    <section class="card">
+      <div class="section-head" style="margin-top:0">
+        <h2>下载任务</h2>
+        <span class="muted">文件保存到顶部显示的下载目录</span>
+      </div>
+      <div id="jobsEmpty" class="empty">暂无下载任务，点击歌曲或歌单上的下载按钮开始下载。</div>
+      <div id="jobs"></div>
+    </section>
+  </div>
+
+  <div id="page-settings" class="page-panel hidden" role="tabpanel" aria-labelledby="pageTab-settings">
+    <section class="card">
+      <div class="section-head" style="margin-top:0">
+        <h2>下载设置</h2>
+        <span id="settingsPath" class="muted"></span>
+      </div>
+      <div class="settings-grid">
+        <div class="setting-row">
+          <div>
+            <label for="qualitySelect" class="setting-label">下载音质</label>
+            <div class="hint" style="margin-top:4px">歌曲和歌单下载统一使用该音质，不再每次单独询问；高等级音质需要对应的酷狗 VIP 权限。</div>
+          </div>
+          <select id="qualitySelect">
+            <option value="auto">自动（优先最高可用音质）</option>
+            <option value="128">128k 标准 MP3</option>
+            <option value="320">320k 高品 MP3</option>
+            <option value="flac">FLAC 无损</option>
+            <option value="high">High 高解析</option>
+            <option value="super">Super 臻品</option>
+            <option value="viper_clear">Viper Clear 蝰蛇母带</option>
+            <option value="viper_tape">Viper Tape 蝰蛇磁带</option>
+            <option value="viper_atmos">Viper Atmos 蝰蛇全景声</option>
+            <option value="multitrack">Multitrack 多轨</option>
+          </select>
+        </div>
+        <div class="setting-row">
+          <div>
+            <label for="threadsInput" class="setting-label">歌单并发下载线程数</label>
+            <div class="hint" style="margin-top:4px">范围 1-64，默认 4，用于歌曲/歌单批量下载。</div>
+          </div>
+          <input id="threadsInput" type="number" min="1" max="64" step="1" value="4">
+        </div>
+      </div>
+      <div class="settings-actions">
+        <button id="saveSettingsBtn" class="btn primary" type="button">保存设置</button>
+        <span id="settingsMsg" class="muted"></span>
+      </div>
+      <div class="hint">设置保存在 settings.ini；便携模式下位于程序同目录。</div>
+    </section>
+  </div>
 </main>
 
 <footer class="player-bar">
@@ -427,6 +532,36 @@
       throw new Error(msg);
     }
     return data;
+  }
+
+  // ---- page tabs ----
+  const PAGES = ["search", "playlist", "jobs", "settings"];
+  function switchPage(page) {
+    if (!PAGES.includes(page)) page = "search";
+    state.page = page;
+    document.querySelectorAll(".page-tab").forEach((b) => {
+      const active = b.dataset.page === page;
+      b.classList.toggle("active", active);
+      b.setAttribute("aria-selected", active ? "true" : "false");
+    });
+    PAGES.forEach((p) => $("page-" + p).classList.toggle("hidden", p !== page));
+  }
+
+  function wirePages() {
+    document.querySelectorAll(".page-tab").forEach((b) => {
+      b.addEventListener("click", () => switchPage(b.dataset.page));
+    });
+  }
+
+  function updateJobsBadge() {
+    let active = 0;
+    state.jobPollers.forEach((obj) => {
+      if (!["done", "partial", "error"].includes(obj.job.status)) active++;
+    });
+    const badge = $("jobsTabBadge");
+    if (!badge) return;
+    badge.textContent = String(active);
+    badge.classList.toggle("hidden", active === 0);
   }
 
   // ---- status / login ----
@@ -517,14 +652,14 @@
   }
 
   function switchTab(tab) {
-    document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
+    document.querySelectorAll("#loginPanel .tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
     ["qr", "phone", "password"].forEach((t) => {
       $("pane-" + t).classList.toggle("hidden", t !== tab);
     });
   }
 
   function wireLogin() {
-    document.querySelectorAll(".tab").forEach((b) => {
+    document.querySelectorAll("#loginPanel .tab").forEach((b) => {
       b.addEventListener("click", () => switchTab(b.dataset.tab));
     });
     $("refreshQrBtn").addEventListener("click", refreshQR);
@@ -933,7 +1068,7 @@
       const d = await api("/api/playlist?id=" + encodeURIComponent(p.id) + "&page=" + page + "&page_size=" + (p.page_size || 100));
       if (state.currentPlaylist && state.currentPlaylist.id === p.id) {
         renderPlaylistDetail(d);
-        $("playlistSection").scrollIntoView({ behavior: "smooth", block: "start" });
+        switchPage("playlist");
       }
     } catch (e) {
       toast("加载歌单分页失败：" + e.message, true);
@@ -953,7 +1088,7 @@
       state.playlists = d.items || [];
       state.currentPlaylist = null;
       renderPlaylistSearch(q);
-      $("playlistSection").scrollIntoView({ behavior: "smooth", block: "nearest" });
+      switchPage("playlist");
     } catch (e) {
       toast("搜索歌单失败：" + e.message, true);
     } finally {
@@ -972,7 +1107,7 @@
       state.playlistAllTracksId = "";
       const d = await api("/api/playlist?id=" + encodeURIComponent(input));
       renderPlaylistDetail(d);
-      $("playlistSection").scrollIntoView({ behavior: "smooth", block: "nearest" });
+      switchPage("playlist");
     } catch (e) {
       toast("加载歌单失败：" + e.message, true);
     } finally {
@@ -994,33 +1129,49 @@
       const job = await api("/api/playlist/download", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ playlist_id: id, playlist_name: name || "", quality: "auto", lyric: true, generate_playlist_file: !$("playlistM3U") || $("playlistM3U").checked }),
+        body: JSON.stringify({ playlist_id: id, playlist_name: name || "", lyric: true, generate_playlist_file: !$("playlistM3U") || $("playlistM3U").checked }),
       });
       addJobCard(job);
-      $("jobsSection").scrollIntoView({ behavior: "smooth", block: "nearest" });
     } catch (e) {
       toast("创建歌单下载任务失败：" + e.message, true);
     }
   }
 
   // ---- downloads ----
+  function qualityLabel(q) {
+    const labels = {
+      auto: "自动",
+      "128": "128k",
+      "320": "320k",
+      flac: "FLAC",
+      high: "High",
+      super: "Super",
+      viper_clear: "Viper Clear",
+      viper_tape: "Viper Tape",
+      viper_atmos: "Viper Atmos",
+      multitrack: "Multitrack",
+    };
+    return labels[q] || q || "";
+  }
+
   function describeRequest(req) {
+    const quality = req.quality ? " · 音质：" + qualityLabel(req.quality) : "";
     if (req.type === "playlist") {
       const pparts = [];
       if (req.song) pparts.push("歌曲");
       if (req.lyric) pparts.push("歌词");
-      return "歌单：" + (req.playlist_name || req.playlist_id || "") + (pparts.length ? " · " + pparts.join(" + ") : "");
+      return "歌单：" + (req.playlist_name || req.playlist_id || "") + (pparts.length ? " · " + pparts.join(" + ") : "") + quality;
     }
     const parts = [];
     if (req.song) parts.push("歌曲");
     if (req.lyric) parts.push("歌词");
     if (req.mv) parts.push("MV");
-    return (req.name ? req.name + " · " : "") + parts.join(" + ");
+    return (req.name ? req.name + " · " : "") + parts.join(" + ") + quality;
   }
 
   function addJobCard(job) {
-    const section = $("jobsSection");
-    section.classList.remove("hidden");
+    const empty = $("jobsEmpty");
+    if (empty) empty.classList.add("hidden");
     const el = document.createElement("div");
     el.className = "job-card";
     el.innerHTML = '<div class="job-head"><strong>任务 ' + escapeHtml(job.id) + '</strong><span class="job-status">排队中</span></div>' +
@@ -1029,7 +1180,9 @@
     $("jobs").prepend(el);
     const obj = { el: el, job: job, timer: null };
     state.jobPollers.set(job.id, obj);
+    switchPage("jobs");
     updateJobCard(obj);
+    updateJobsBadge();
     const poll = async () => {
       try {
         const j = await api("/api/jobs/" + encodeURIComponent(job.id));
@@ -1038,6 +1191,7 @@
         if (["done", "partial", "error"].includes(j.status)) {
           clearInterval(obj.timer);
           obj.timer = null;
+          updateJobsBadge();
           if (j.status === "done") toast("下载完成");
           else if (j.status === "partial") toast("部分下载完成，请查看任务日志", true);
           else toast("下载失败：" + (j.error || ""), true);
@@ -1107,7 +1261,6 @@
         body: JSON.stringify(body),
       });
       addJobCard(job);
-      $("jobsSection").scrollIntoView({ behavior: "smooth", block: "nearest" });
     } catch (e) {
       toast("创建下载任务失败：" + e.message, true);
     }
@@ -1118,12 +1271,17 @@
   }
 
   // ---- settings ----
+  function renderSettings(st) {
+    $("threadsInput").value = st.threads;
+    $("qualitySelect").value = st.quality || "auto";
+    $("settingsPath").textContent = "settings.ini：" + (st.settings_path || "") + (st.portable ? "（portable）" : "");
+    $("settingsMsg").textContent = "当前：" + st.threads + " 线程 · 音质 " + qualityLabel(st.quality);
+  }
+
   async function loadSettings() {
     try {
       const st = await api("/api/settings");
-      $("threadsInput").value = st.threads;
-      $("settingsPath").textContent = "settings.ini：" + (st.settings_path || "") + (st.portable ? "（portable）" : "");
-      $("settingsMsg").textContent = "当前：" + st.threads + " 线程";
+      renderSettings(st);
     } catch (e) {
       $("settingsMsg").textContent = "读取设置失败";
     }
@@ -1135,18 +1293,17 @@
       toast("线程数必须是 1-64 之间的整数", true);
       return;
     }
+    const quality = $("qualitySelect").value;
     const btn = $("saveSettingsBtn");
     btn.disabled = true;
     try {
       const st = await api("/api/settings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ threads: n }),
+        body: JSON.stringify({ threads: n, quality: quality }),
       });
-      $("threadsInput").value = st.threads;
-      $("settingsPath").textContent = "settings.ini：" + (st.settings_path || "") + (st.portable ? "（portable）" : "");
-      $("settingsMsg").textContent = "当前：" + st.threads + " 线程";
-      toast("下载线程数已保存：" + st.threads);
+      renderSettings(st);
+      toast("下载设置已保存：" + st.threads + " 线程 · 音质 " + qualityLabel(st.quality));
     } catch (e) {
       toast("保存设置失败：" + e.message, true);
     } finally {
@@ -1230,6 +1387,7 @@
 
   wireLogin();
   wireMain();
+  wirePages();
   loadStatus();
   loadSettings();
 })();

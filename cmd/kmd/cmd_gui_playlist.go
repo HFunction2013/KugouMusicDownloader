@@ -214,13 +214,10 @@ func (s *guiServer) handlePlaylistDownload(w http.ResponseWriter, r *http.Reques
 		writeJSONError(w, http.StatusBadRequest, errors.New("无法从歌单链接解析出歌单 ID"))
 		return
 	}
-	q := normalizeQuality(in.Quality)
-	if !isValidQuality(q) {
-		writeJSONError(w, http.StatusBadRequest, fmt.Errorf("invalid quality %q", q))
+	q, err := s.resolveDownloadQuality(in.Quality)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, err)
 		return
-	}
-	if q == "" {
-		q = "auto"
 	}
 	lyric := true
 	if in.Lyric != nil {
